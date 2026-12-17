@@ -48,6 +48,14 @@ Need a logo? The create-brand-kit skill runs a full brand-identity process from 
 
 > Use the create-brand-kit skill for my app.
 
+## Council loop
+
+Finished isn't finished until the council says so. When your agent completes any piece of work, whether code, an app, a game, a design or a document, the council-loop skill sends it to up to three harsh critics from different providers: Claude Code (Opus 5.5), Antigravity (Gemini 4 Neon) and Codex (GPT 6.3 Astra), all on high effort. It uses whichever of those CLIs you have installed. Each critic scores the work out of 10, and the agent shows you every score with a TL;DR. It then fixes everything the critics raised and sends the work back, until every critic gives it at least 8. To use other models or providers, name them in your prompt. Any other provider needs a CLI that can run headless and read-only.
+
+The critics run read-only, and the agent checks your project for changes after every round. Sign in to each CLI first: every round sends your work to each provider and uses some of your quota. So far it has been tested on Windows, with Claude Code and Antigravity as critics.
+
+> Build it, then run the council loop on it.
+
 ## Build a game
 
 Have a game idea? The build-a-game skill takes it from a few sentences to a finished 3D browser game, live on the web. It's the process that built LAST CALL, a 25-minute cozy horror game made entirely with Claude Code. Every model, animation and effect is written in code with Three.js, and the voices, sound and music are made ahead of time with ElevenLabs (or for free, with sound made in code and subtitles instead of voices).
