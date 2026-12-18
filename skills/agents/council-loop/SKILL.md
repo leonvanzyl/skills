@@ -1,6 +1,6 @@
 ---
 name: council-loop
-description: When work is finished, put it before a council of up to three harsh, read-only critics, one per provider (Claude Code with Opus 5.5, Antigravity with Gemini 4 Neon, Codex with GPT 6.3 Astra, all on high effort), run headless with whichever CLIs are installed. Each scores the work 1–10; the agent shows every score with a TL;DR, fixes everything raised and repeats until every member scores 8 or higher. Use for any work (code, apps, games, designs, documents, workflows, plans) whenever the user mentions the council or a council loop, or wants harsh, multi-model or cross-provider review that iterates until the reviewers sign off.
+description: When work is finished, put it before a council of up to three harsh, read-only critics, one per provider (Claude Code with Opus 5.5, Antigravity with Gemini 4 Neon, Codex with GPT 6.3 Astra, all on high effort), run headless. It first asks the user how many members and which providers, and offers to set up any CLI that is missing. Each scores the work 1–10; the agent shows every score with a TL;DR, fixes everything raised and repeats until every member scores 8 or higher. Use for any work (code, apps, games, designs, documents, workflows, plans) whenever the user mentions the council or a council loop, or wants harsh, multi-model or cross-provider review that iterates until the reviewers sign off.
 ---
 
 # Council Loop
@@ -17,12 +17,33 @@ The council is up to three harsh critics, one per provider, each a fresh headles
 | Google | Antigravity CLI (`agy`), with the `council-critic` agent | Gemini 4 Neon, high (`gemini-4-neon-high`) |
 | OpenAI | Codex CLI (`codex`) | GPT 6.3 Astra (`gpt-6.3-astra`), high effort |
 
-- **Use what is installed** (`<cli> --version`). Not on PATH doesn't mean not installed. `agy` usually lives in `~/.local/bin` (Windows: `%LOCALAPPDATA%\agy\bin`), so look there and call it by full path; `agy install` adds it to PATH. Three CLIs, three members; one CLI, one member. None: tell the user the council can't sit, and stop.
 - **Never stand in for a member** with a subagent or your own judgment. Even when you are one of these providers, its member is its own fresh CLI run.
 - **Never use the Gemini CLI** (`gemini`). It is decommissioned and replaced by Antigravity, even if it is still installed.
-- **The user's choices override the defaults**: providers, models, effort. Antigravity's effort is part of its model ID. Add another provider only if its CLI runs headless with an enforceable read-only mode; otherwise tell the user.
 - **Default model rejected?** Use that provider's closest flagship at high effort and name it in the results. If a model the user named is rejected, ask the user.
-- **Before the first round**, read `references/antigravity.md` if `agy` is a member (it needs a read-only agent installed, and a hooks check), the Codex section of `references/isolation.md` if `codex` is (custom providers, project config), and `references/windows.md` on Windows.
+
+## Ask first
+
+When the council is called for, settle with the user who sits on it before anything else, even before you build the work it will review, so the loop can then run without stopping. Before you ask:
+
+- Check which CLIs are installed and signed in (`references/setup.md`; `agy` is often installed but not on PATH).
+- Run each ready CLI's pre-checks: `references/antigravity.md` for `agy` (a read-only agent to install, and a hooks check), the Codex section of `references/isolation.md` for `codex` (custom providers, project config), and `references/windows.md` on Windows.
+
+Then ask, in one message: how many members (default 3, one per provider), which providers and models (default: the table, all on high effort), and, only if a chosen CLI is missing or signed out, whether to set it up first or sit with the ones that work. Add any question the pre-checks raised.
+
+```text
+Council: 3 members, all on high effort.
+- Claude Code · Opus 5.5 · ready
+- Antigravity · Gemini 4 Neon · ready
+- Codex · GPT 6.3 Astra · not installed
+
+Keep this, or change the number, providers or models? Codex isn't installed: shall I help you set it up first, or sit with the other two?
+```
+
+- **Ask once.** Skip what the user has already settled. If the answer leaves something open (two members, but not which), one follow-up is fine. Later rounds, and later councils in the same conversation, reuse the answer.
+- **The answer overrides the defaults.** Antigravity's effort is part of its model ID. A fourth member needs a provider outside the table whose CLI runs headless with an enforceable read-only mode; otherwise tell the user.
+- **Setting up** follows `references/setup.md`, then the new CLI's pre-checks. Signing in is the user's to do. A CLI that still doesn't work is left out: say so.
+- **Nobody to ask** (a headless or scheduled run): take what the request settled and the defaults for the rest, with the CLIs that work, and say so above the first results.
+- **No chosen CLI works** and the user won't set one up: the council can't sit. Say so and stop.
 
 ## Members are read-only
 
