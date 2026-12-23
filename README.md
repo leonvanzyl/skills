@@ -63,3 +63,19 @@ Have a game idea? The build-a-game skill takes it from a few sentences to a fini
 There are 10 steps, and the agent checks in with you after each one. It locks the story, builds a tool that lets it see and measure every frame, and shows you three art styles to pick from. Then it casts the voices, makes a talking-character demo, and builds a playable five-minute slice with a small team of reviewer agents. You play the slice before it builds the rest, then it polishes the game and deploys it to the host you choose (Hostinger, Vercel, itch.io or any static host). You make the creative calls. Anything that costs money waits for your yes, and progress is saved in `docs/HANDOFF.md`, so a new session picks up where the last one stopped.
 
 > Use the build-a-game skill. I have a game idea...
+
+## Animation sheets
+
+Want a character to move like a performance you have on video? The animation-sheets skill studies the movement and turns it into a package an animator, or another AI model, can work from. You get a PDF of key poses with notes on timing, weight, hands, face and cloth, a frame-by-frame viewer that works offline, two silent preview videos, and the controls for every frame as data, all in one ZIP.
+
+The sheets use a plain mechanical figure and describe only the movement. They leave out who performed it and where it came from, so use footage you have the right to use. It needs Python 3.10 or later with NumPy, SciPy, OpenCV and PyMuPDF, plus FFmpeg.
+
+> Use the animation-sheets skill on this video...
+
+## Realistic 3D characters
+
+The realistic-3d-modeling skill takes you from reference images to a realistic character who moves and talks in Unreal Engine. It works in 11 stages, starting with the bare head and going on to the body, skin, hair, clothes, rig, face, voice and delivery. Each stage has a check to pass before the next one starts, because a wrong skull can't be fixed with better hair. It also helps when a character you already have looks fake, stiff or not quite like the person.
+
+You need Blender, Unreal Engine and a good set of reference images: the head from several angles, and the body in close-fitting clothes. The person in them has to be an adult who agreed to it, or an invented character. The methods come from one long build in Blender 5.2 and Unreal Engine 5.8, and the skill lists what hasn't been tried yet, such as older faces, dark skin and short or curly hair.
+
+> Use the realistic-3d-modeling skill. Here are my reference images...
