@@ -1,0 +1,4 @@
+interface:
+  display_name: "Realistic 3D Modeling"
+  short_description: "Build a lifelike 3D character from reference images in Blender and Unreal Engine"
+  default_prompt: "Use $realistic-3d-modeling to build a realistic 3D character from my reference images, starting with the bare head."
