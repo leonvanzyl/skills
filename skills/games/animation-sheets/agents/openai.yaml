@@ -1,0 +1,4 @@
+interface:
+  display_name: "Animation Sheets"
+  short_description: "Build motion sheets, timed animator cues and a frame viewer"
+  default_prompt: "Use $animation-sheets to prepare a complete motion package with animator notes, a frame viewer and per-frame controls."
