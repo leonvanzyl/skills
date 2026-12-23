@@ -19,18 +19,20 @@
 </nav></div>
 <section>
 <p>Use Space to play or pause and the arrow keys to step. Shift + arrow moves ten frames. Use the action menu to jump to a beat. Repeat cuts from the last pose to the first.</p>
-<article style="margin-bottom:12px"><h2 id="beat"></h2><p id="direction"></p><div id="details"></div></article><div class="cols"><article><h2>Expression</h2><p>Relative controls. Zero gaze means looking at the camera. Tongue visibility is separate from jaw opening.</p><table id="expr"></table></article>
+<article style="margin-bottom:12px"><h2 id="beat"></h2><p id="direction"></p><div id="details"></div></article><div class="cols"><article><h2>Expression</h2><p id="looking"></p><p>Zero gaze is straight ahead in the head, not at the lens. Tongue visibility is separate from jaw opening.</p><table id="expr"></table></article>
 <article><h2>Contact &amp; deformation</h2><p>Suggested rig weights. Treat surface pressure, muscle effort and cloth response as animation choices.</p><table id="surf"></table></article>
-<article><h2>Pose &amp; anchors</h2><p>@@GRID@@ image grid. X right, Y down. A starts on screen left. B starts on screen right. Angles in degrees.</p><table id="body"></table></article></div>
+<article><h2>Pose &amp; anchors</h2><p>@@GRID@@ image grid. X right, Y down. A starts on screen left. B starts on screen right. Angles in degrees, turned by yaw, then pitch, then roll. Depth, position and shoulders in head heights.</p><table id="body"></table></article></div>
+<details id="keybox"><summary>What the numbers mean</summary><p>Each control from its lowest to its highest value, starting from the resting face.</p><div id="keys"></div></details>
+<details id="arkitbox"><summary>Face curves, 52 ARKit names</summary><p>Left and Right are the character's own sides. For a character facing the lens, Right is A. Curves marked keyed were set directly. The others are worked out from the simpler controls.</p><table id="arkit"></table></details>
 <details><summary>Finger coordinates</summary><table id="hands"></table></details>
-<details><summary>How to read this study</summary><p>The bar above the head gives roll. The cross tracks facing direction. The small purple vector shows the glance. Dashed arm segments are estimates beyond the crop. Purple guides describe the chest and cloth. Gold tracks show loose ends. The detail panel follows the active chains. The left panel preserves the movement through the frame.</p><p>Use the projected controls to stage the action. Preserve target bone lengths. Treat hidden joints, depth and soft tissue as rig estimates. Blank controls are unspecified.</p></details></section>
+<details><summary>How to read this study</summary><p>The bar above the head gives roll. The cross tracks facing direction. The small purple vector shows the glance. The purple ring on the chest grows with the breath. Dashed arm segments are estimates beyond the crop. Purple guides describe the chest and cloth. Gold tracks show loose ends. The detail panel follows the active chains. The left panel preserves the movement through the frame.</p><p>Use the projected controls to stage the action. Preserve target bone lengths. Treat hidden joints, depth and soft tissue as rig estimates. Blank controls are unspecified.</p></details></section>
 </main>
 <script>
 'use strict';
 const byId=id=>document.getElementById(id);
-const $=byId,stage=$('stage'), ctx=stage.getContext('2d');
+const $=byId,stage=$('stage'), main=stage.getContext('2d');
 const pack='@@PACK@@';
-function paint(commands) {
+function paint(commands,ctx=main) {
  ctx.lineCap='round';ctx.lineJoin='round';
  for(const [op,a,b,c,d,e,f] of commands){
   if(op==='r'){ctx.fillStyle=e;ctx.fillRect(a,b,c,d)}
@@ -41,10 +43,13 @@ function paint(commands) {
 }
 async function launch(){
  const stream=new Blob([Uint8Array.from(atob(pack),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'));
- const {data,draw}=await new Response(stream).json();
+ const {data,draw,key}=await new Response(stream).json();
  const total=data.frames.length,last=total-1;
  let frame=0,playing=false,base=0,when=0,timer;
  const fmt=i=>String(i).padStart(3,'0');
+ for(const page of key){const c=document.createElement('canvas');c.width=1440;c.height=990;c.setAttribute('aria-label','Control key');c.style.marginBottom='12px';paint(page,c.getContext('2d'));$('keys').append(c)}
+ $('keybox').hidden=!key.length;$('arkitbox').hidden=!(data.arkit.keyed.length+data.arkit.mapped.length);
+ const keyed=new Set(data.arkit.keyed);
  for (const ev of data.events)$('jump').add(new Option('F'+fmt(ev.start)+'  '+ev.title,ev.start));
  function rows(id,obj){$(id).innerHTML=Object.entries(obj).map(([k,v])=>'<tr><td>'+k+'</td><td>'+(Array.isArray(v)?v.map(x=>x.toFixed(2)).join(', '):typeof v==='number'?v.toFixed(3):v??'hidden')+'</td></tr>').join('')}
  function show(idx){
@@ -54,7 +59,9 @@ async function launch(){
   $('beat').textContent=beat.title+'   /   F'+fmt(beat.start)+' to F'+fmt(beat.end);
   $('direction').textContent=beat.cue;
   $('details').textContent=Object.entries(d.contact).filter(([k])=>k!=='tipDistance2D').map(([k,v])=>k+'  '+v).join('   |   ');
-  rows('expr',d.expression);rows('surf',d.surface);rows('body',{...d.angles,...d.body,...d.cloth});
+  rows('expr',d.expression);rows('surf',d.surface);rows('body',{...d.angles,...(d.headPose?{'head position':d.headPose.position}:{}),...Object.fromEntries(Object.entries(d.depth).map(([k,v])=>[k+' depth',v])),...d.torso,...d.body,...d.cloth});
+  rows('arkit',Object.fromEntries(Object.entries(d.arkit).map(([k,v])=>[k+(keyed.has(k)?'  keyed':''),v])));
+  $('looking').textContent=[d.look&&'Looking at '+d.look.target+(d.look.eyes==='aimed'?' (aimed)':''),d.eyes&&'eyes '+d.eyes.yaw.toFixed(1)+' across, '+d.eyes.pitch.toFixed(1)+' up',d.speech&&'saying '+[d.speech.word,d.speech.shape].filter(Boolean).join(' ')].filter(Boolean).join('   |   ');
   $('hands').innerHTML='<tr><th>Joint</th><th>A (x, y)</th><th>B (x, y)</th></tr>'+data.hand_order.map((name,j)=>'<tr><td>'+name+'</td><td>'+(d.hands.A?.[j]??[]).join(', ')+'</td><td>'+(d.hands.B?.[j]??[]).join(', ')+'</td></tr>').join('');
  }
  function stop(){playing=false;cancelAnimationFrame(timer);$('play').textContent='Play'}
@@ -72,7 +79,7 @@ async function launch(){
  $('jump').onchange=$('frame').onchange=e=>seek(e.target.value);
  $('back').onclick=()=>seek(frame-1);$('next').onclick=()=>seek(frame+1);
  $('speed').onchange=()=>{base=frame;when=performance.now()};
- $('save').onclick=()=>{stop();const a=document.createElement('a');a.download='Pose-F'+fmt(frame)+'.json';a.href=URL.createObjectURL(new Blob([JSON.stringify({space:data.space,hand_order:data.hand_order,sample:data.frames[frame]},null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)};
+ $('save').onclick=()=>{stop();const a=document.createElement('a');a.download='Pose-F'+fmt(frame)+'.json';a.href=URL.createObjectURL(new Blob([JSON.stringify({space:data.space,camera:data.camera,neutral:data.neutral,hand_order:data.hand_order,sample:data.frames[frame]},null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)};
  document.addEventListener('keydown',e=>{
   if(/INPUT|SELECT/.test(e.target.tagName))return;
   if(e.code==='Space'){e.preventDefault();$('play').click()}

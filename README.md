@@ -66,7 +66,9 @@ There are 10 steps, and the agent checks in with you after each one. It locks th
 
 ## Animation sheets
 
-Want a character to move like a performance you have on video? The animation-sheets skill studies the movement and turns it into a package an animator, or another AI model, can work from. You get a PDF of key poses with notes on timing, weight, hands, face and cloth, a frame-by-frame viewer that works offline, two silent preview videos, and the controls for every frame as data, all in one ZIP.
+Want a character to move like a performance you have on video? The animation-sheets skill studies the movement and turns it into a package an animator, or another AI model, can work from. You get a PDF of key poses with notes on timing, weight, hands, face and cloth, a frame-by-frame viewer that works offline, preview videos, a plain 3D rig seen from the front and three-quarter view, and the controls for every frame as data, all in one ZIP.
+
+A chart shows what each number means, drawn at its lowest, middle and highest value from the character's resting face. The data also has the camera and head height, true head position, breathing and shoulders, what the eyes are looking at, and the standard ARKit face curves. If the character talks, you can include mouth shapes, the words with their timings, and the sound.
 
 The sheets use a plain mechanical figure and describe only the movement. They leave out who performed it and where it came from, so use footage you have the right to use. It needs Python 3.10 or later with NumPy, SciPy, OpenCV and PyMuPDF, plus FFmpeg.
 

@@ -1,5 +1,6 @@
 import pymupdf as fitz, numpy as np, json, math, sys, subprocess
 from score import FACE, SURF
+from solve import ARKIT, SIDE, Camera
 from functools import lru_cache
 paper='#F6F5EF'; white='#FFFFFF'; dark='#172C38'; gray='#536874'; soft='#9AAEB2'; grid='#DDE5E3'; sea='#007D78'; rust='#C64F28'; plum='#7952A2'; rose='#C75275'; gold='#CF8B27'; mint='#DDF0E9'; ice='#EFF4F2'; pale='#F8E4D8'; lilac='#EAE4F4'; light='#F6F8F8'
 fonts=['helv','hebo','cour','cobo']
@@ -81,40 +82,67 @@ def drawhands(g,i,x,y,s,detail=True):
      if k==j+3:r*=1.25
      g.circ(*t(H[k]),r*s,white if k<j+3 else c,c,1.1*s)
   g.circ(*t(H[0]),3.9*s,white,col,1.7*s)
-def eyesymbol(g,i,cx,y,s=1):
- ex={**dict.fromkeys(FACE,0),**info['frames'][i]['expression']}
+def controls(row):
+ """Values to draw for one sample or one chart picture. Resting values stand in for blanks."""
+ ex={**dict.fromkeys(FACE,0),**{k:v for k,v in info['neutral'].items() if k in FACE},**row['expression']}
+ return ex,{**dict.fromkeys(ARKIT,0),**row.get('arkit',{})}
+def eyesymbol(g,row,cx,y,s=1,place=None,sides='AB'):
+ ex,ark=controls(row);own=row.get('own',info['arkit']['keyed'])
+ def turn(k,name):  # each eye from its own curves, so eyes can converge
+  if any(c.startswith('eyeLook') for c in row.get('arkit',{})):
+   out=1 if name=='Left' else -1
+   v=out*(ark['eyeLookOut'+name]-ark['eyeLookIn'+name]) if k=='gazeRight' else ark['eyeLookUp'+name]-ark['eyeLookDown'+name]
+  else:v=ex[k]
+  return 27.2*math.sin(math.radians(v*info['faceDegrees'][k]))
  for side,dir in [('A',-1),('B',1)]:
-  x=cx+dir*50*s
-  lift=ex['browLift'+side];gather=ex['browGather']
-  op=ex['lidOpen'+side]
-  def p(a,b):return (x+a*s,y+b*s)
-  g.poly([p(dir*28,-24-lift*15),p(dir*4,-29-lift*18),p(-dir*(25+6*gather),-23-lift*20+gather*14)],dark,s*4)
+  if side not in sides:continue
+  name=SIDE[side]
+  outer=ark['browOuterUp'+name];inner=ark['browInnerUp'] if 'browInnerUp' in own else ex['browLift'+side]
+  gather=ark['browDown'+name] if 'browDown'+name in own else ex['browGather']
+  if 'browOuterUp'+name not in own:outer=ex['browLift'+side]
+  op=ex['lidOpen'+side];squint=ark['eyeSquint'+name]
+  p=place(side) if place else lambda a,b:(cx+dir*50*s+a*s,y+b*s)
+  g.poly([p(dir*28,-24-outer*15+gather*3),p(dir*4,-29-(outer+inner)*9+gather*6),p(-dir*(25+6*gather),-23-inner*20+gather*14)],dark,s*4)
   upper=[];lower=[]
+  def lids(u):
+   f=max(0,1-u*u)**.73;top=(4.2-op*18)*f
+   return top,max(top,(4.2+op*9-squint*op*13)*f)
   for u in np.linspace(-1,1,37):
-   f=(1-u*u)**.73;baseline=4.2*f
-   upper.append(p(u*34,baseline-op*18*f));lower.append(p(u*34,baseline+op*9*f))
+   top,bottom=lids(u);upper.append(p(u*34,top));lower.append(p(u*34,bottom))
   g.poly(upper+lower[::-1],None,1,white,True)
   if op>.06:
-   gx=14*ex['gazeRight'];gy=4-5.5*op-8*ex['gazeUp']
+   gx=turn('gazeRight',name);gy=4-5.5*op-turn('gazeUp',name)
    # vertically clipped pupil silhouettes
    for r,c in [(10.5,sea),(5,dark)]:
     ps=[]
     for theta in np.linspace(0,2*math.pi,30):
-     u=gx+r*math.cos(theta);v=gy+r*math.sin(theta);q=(1-(u/34)**2)**.73
-     ps.append(p(u,min(max(v,(4.2-18*op)*q),(4.2+9*op)*q)))
+     u=gx+r*math.cos(theta);v=gy+r*math.sin(theta);top,bottom=lids(min(1,max(-1,u/34)))
+     ps.append(p(u,min(max(v,top),bottom)))
     g.poly(ps,None,1,c,True)
-  g.poly(lower,gray,1.9*s);g.poly(upper,dark,3.3*s)
-def lipsymbol(g,i,cx,y,s=1):
- e={**dict.fromkeys(FACE,0),**info['frames'][i]['expression']};span=39+24*e['lipStretch'];gap=e['lipGap']*32
- def p(u,v):return (cx+s*u,y+s*v)
+  g.poly(lower,gray,(1.9+1.6*squint)*s);g.poly(upper,dark,3.3*s)
+def lipsymbol(g,row,cx,y,s=1,place=None):
+ e,ark=controls(row)
+ def side(k):  # blend the character's own right, on A, into their own left, on B
+  a,b=ark[k+'Right'],ark[k+'Left'];return lambda u:a+(b-a)*(1+min(1,max(-1,u)))/2
+ stretch,press,raised,lowered,dimple=(side('mouth'+k) for k in ('Stretch','Press','UpperUp','LowerDown','Dimple'))
+ pucker,funnel=ark['mouthPucker'],ark['mouthFunnel']
+ narrow=1-.5*pucker-.34*funnel;shift=16*(ark['mouthLeft']-ark['mouthRight'])
+ gap=max(e['lipGap']*46,20*funnel,3*pucker)
+ share=max(0,ark['jawOpen']-ark['mouthClose'])
+ total=share+(raised(-1)+raised(1)+lowered(-1)+lowered(1))/2
+ def parts(u):
+  if total<.01:return .4*gap,.6*gap
+  return gap*(.3*share+raised(u))/total,gap*(.7*share+lowered(u))/total
+ bow=(lambda u:max(0,1-u*u)**(1-.45*max(pucker,funnel)))
+ flat=place or (lambda u,v:(cx+s*u,y+s*v))
+ def p(u,v):  # u runs from minus one to one, corner to corner
+  return flat(shift+u*narrow*(39+24*stretch(u)+4*dimple(u)),v)
  def tip(u):
   smile=(e['cornerUpA']*(1-u)+e['cornerUpB']*(1+u))*.5
   return -smile*19*u*u+1.5*(1-u*u)
- def up(u):return tip(u)-gap*.3*(1-u*u)
- def lo(u):return tip(u)+gap*.7*(1-u*u)
- def region(z,u,l,c):
-  ps=[p(a*span,u(a)) for a in z]+[p(a*span,l(a)) for a in z[::-1]]
-  g.poly(ps,None,1,c,True)
+ def lo(u):return tip(u)+(parts(u)[1]-9*ark['mouthShrugLower']+3*pucker)*bow(u)
+ def up(u):return min(lo(u),tip(u)-(parts(u)[0]+5*ark['mouthShrugUpper']+3*pucker)*bow(u))  # a raised lower lip carries the upper one
+ def region(z,u,l,c):g.poly([p(a,u(a)) for a in z]+[p(a,l(a)) for a in z[::-1]],None,1,c,True)
  region(np.linspace(-1,1,48),up,lo,dark)
  if gap>1:
   for v,key,sign in [(up,'upperTeeth',1),(lo,'lowerTeeth',-1)]:
@@ -122,12 +150,18 @@ def lipsymbol(g,i,cx,y,s=1):
     region(np.linspace(-.66,.66,29),v,lambda u:v(u)+sign*min(11*e[key],gap*(.65 if sign==1 else .26))*(1-u*u),white)
   if e['tongueShow']>.04:
    q=e['tongueShow'];r=.55*q;offset=e['tongueOffset']
-   def tp(u):return lo(u)-(5+15*e['tongueLift'])*q*math.sqrt(max(0,1-((u-offset)/r)**2))
-   region(np.linspace(offset-r,offset+r,30),tp,lo,'#ED8292')
- for v in [up,lo]:
-  g.poly([p(u*span,v(u)) for u in np.linspace(-1,1,40)],rose,(3.6+e['lipPress']*2)*s)
-def swatch(g,i,x,y,w,h):
- fold,pull,shear=[info['frames'][i]['surface'].get(k,0) for k in SURF[:3]]
+   def tp(u):return lo(u)-min(lo(u)-up(u),(5+15*e['tongueLift'])*q*math.sqrt(max(0,1-((u-offset)/r)**2)))
+   region(np.linspace(max(-.96,offset-r),min(.96,offset+r),30),tp,lo,'#ED8292')
+ for v,rolled in [(up,ark['mouthRollUpper']),(lo,ark['mouthRollLower'])]:
+  g.poly([p(u,v(u)) for u in np.linspace(-1,1,40)],rose,(3.6+(press(-1)+press(1))+3*pucker)*(1-.72*rolled)*s)
+ for u in (-1,1):
+  if dimple(u)>.02:g.poly([p(u*1.1,tip(u)-6),p(u*(1.1+.1*dimple(u)),tip(u)),p(u*1.1,tip(u)+6)],gray,2.4*dimple(u)*s)
+  if press(u)>.02:g.line(p(u*.55,lo(u*.55)+7),p(u*.95,lo(u*.95)+5),gray,2*press(u)*s)
+ if ark['tongueOut']>.02:
+  q=ark['tongueOut'];z=np.linspace(-.42,.42,24)
+  region(z,lambda u:up(u)+.4*(lo(u)-up(u)),lambda u:lo(u)+36*q*max(0,1-(u/.42)**4)**.5,'#ED8292')
+def swatch(g,row,x,y,w,h):
+ fold,pull,shear=[row['surface'].get(k,0) for k in SURF[:3]]
  def uv(u,v):return (x+w*(.08+u*.84+(.06*(1-v)*pull)-.066*np.sin(3*v)*shear),y+h*(.11+v*.82-.09*u*shear+.036*fold*math.cos(v*19)*(1-u)**2))
  g.poly([uv(0,0),uv(1,0),uv(1,1),uv(0,1)],None,1,lilac,True)
  for u in np.linspace(0,1,10):g.poly([uv(u,v) for v in np.linspace(0,1,30)],'#B9A5CD',1)
@@ -137,15 +171,17 @@ def swatch(g,i,x,y,w,h):
   v=.55+.16*j
   g.poly([uv(0,v),uv(.19*fold,v-.07*shear),uv((.66-.12*j)*fold,v-.16*shear)],plum,1+2*fold)
 def load(data):
- global info,n,fps,W,H,frames,region,handArea,lines
+ global info,n,fps,W,H,frames,region,handArea,lines,cam
  info=data;frames=data['frames'];n=len(frames);fps=data['fps']
  W,H=data['space']['width'],data['space']['height']
+ c=data.get('camera')
+ cam=Camera(dict(headHeight=c['headHeight'],lens=c['lens_mm_35'],headMetres=c['headMetres'],tilt=c['tilt']),W,H) if c else None
  hands=[];bounds=[]
- for f in frames:
+ for i,f in enumerate(frames):
   b=f['body']
   if b.get('head'):
    x,y=b['head']
-   r=radius(b)
+   r=radius(i)
    bounds.extend([[x-1.4*r,y-1.4*r],[x+1.4*r,y+1.4*r]])
   bounds.extend(b.values())
   bounds.extend(f['cloth'].values())
@@ -159,12 +195,15 @@ def load(data):
   region=lo,np.maximum(hi-lo,1)
  else:region=np.zeros(2),np.array([W,H])
  lines={}
- for key in ['angles.roll','expression.gazeUp','expression.lipGap','expression.lidOpenA','expression.lidOpenB','expression.tongueShow','expression.jawOpen','surface.gripPressure','surface.forearmDrive','surface.foldA','surface.edgePull','surface.looseLag','surface.neckBrace','surface.padCrease','surface.wristLoadA','body.head','body.chest','body.torsoBase','body.ankleA','body.ankleB']:
+ for key in ['angles.roll','angles.pitch','expression.lidOpenA','expression.lipGap','torso.breath','expression.gazeUp','angles.yaw','depth.head','expression.lidOpenB','expression.tongueShow','expression.jawOpen','torso.shoulderLiftA','torso.shoulderLiftB','torso.chestYaw','surface.gripPressure','surface.forearmDrive','surface.foldA','surface.edgePull','surface.looseLag','surface.neckBrace','surface.padCrease','surface.wristLoadA','body.head','body.chest','body.torsoBase','body.ankleA','body.ankleB']:
   a,b=key.split('.')
   vals=[f[a].get(b) for f in frames]
   if any(v is not None for v in vals):
    lines[key]=np.array([np.nan if v is None else v[0] if isinstance(v,list) else v for v in vals])
-def radius(b):
+def radius(i):
+ b=frames[i]['body']
+ if cam:  # the drawn oval is 2.4 radii tall, one head height at this distance
+  return cam.head*cam.distance/(cam.distance-frames[i]['depth'].get('head',0))/2.4
  return np.clip(math.dist(b['neck'],b['head'])*.375,9,65) if 'neck' in b and 'head' in b else min(W,H)*.12
 def haseyes(i):return all(k in frames[i]['expression'] for k in ['lidOpenA','lidOpenB'])
 def hasmouth(i):return 'lipGap' in frames[i]['expression']
@@ -193,6 +232,9 @@ def pose(g,i,x,y,w,h,full=False):
   if lo[1]<=v<=lo[1]+size[1]:line([lo[0],v],[lo[0]+size[0],v],soft,1.3)
  for u,v in [('head','neck'),('neck','chest'),('chest','torsoBase'),('hipA','hipB')]:link(u,v,gray,4)
  if 'chest' not in b:link('neck','torsoBase',gray,4)
+ if 'breath' in row['torso'] and 'chest' in b:
+  r=(cam.head if cam else H*.2)*(.16+.12*row['torso']['breath'])
+  g.circ(*p(b['chest']),r*s,None,plum,max(.7,1.6*s))
  for k in ['neck','torsoBase','chest']:
   if k in b:joint(b[k],gray)
  for q,c in [('A',rust),('B',sea)]:
@@ -212,7 +254,7 @@ def pose(g,i,x,y,w,h,full=False):
   line(cl['edgeA'],cl['edgeB'],plum,2)
   for q in 'AB':joint(cl['edge'+q],plum,2)
  if 'head' in b:
-  a=math.radians(ang.get('roll',0));r=radius(b)
+  a=math.radians(ang.get('roll',0));r=radius(i)
   def pt(u,v):return np.array(b['head'])+r*np.array([u*math.cos(a)-v*math.sin(a),v*math.cos(a)+u*math.sin(a)])
   ring=[p(pt(math.cos(t),1.2*math.sin(t))) for t in np.linspace(0,math.tau,44)]
   g.poly(ring,dark,max(.8,s*2.5),light,True)
@@ -222,8 +264,8 @@ def pose(g,i,x,y,w,h,full=False):
   if not full:line(start,start+r*.5*np.array([ex.get('gazeRight',0),-ex.get('gazeUp',0)]),plum,2.6)
  drawhands(g,i,ox,oy,s,False)
  if not b and not row['hands']:
-  if haseyes(i):eyesymbol(g,i,x+w/2,y+h*.37,min(w/200,h/150))
-  if hasmouth(i):lipsymbol(g,i,x+w/2,y+h*.67,min(w/200,h/150))
+  if haseyes(i):eyesymbol(g,row,x+w/2,y+h*.37,min(w/200,h/150))
+  if hasmouth(i):lipsymbol(g,row,x+w/2,y+h*.67,min(w/200,h/150))
 def handview(g,i,x,y,w,h):
  d=frames[i]
  if not d['hands']:
@@ -239,11 +281,11 @@ def chart(g,x,y,w,h,keys,now=None):
  for j,k in enumerate(keys):
   arr=lines[k]
   low,high=np.nanmin(arr),np.nanmax(arr)
-  if k.startswith(('expression.','surface.')):low,high=min(0,low),1
+  if k.startswith(('expression.','surface.')) or k=='torso.breath':low,high=min(0,low),1
   if high==low:low-=.5;high+=.5
   rowh=h/len(keys)
   top=y+j*rowh;bot=top+rowh-7;mid=top+rowh/2
-  label=k.split('.')[1]+(' X' if k.startswith('body.') else '')
+  label=k.split('.')[1]+(' X' if k.startswith('body.') else ' DEPTH' if k.startswith('depth.') else '')
   fit(g,x,mid+3,label,16,134,colors[j%5],1)
   left=x+144;right=x+w
   for t in np.linspace(left,right,9):g.line((t,top),(t,bot),grid,.85)
@@ -259,6 +301,10 @@ def chart(g,x,y,w,h,keys,now=None):
   if len(seg)>1:g.poly(seg,colors[j%5],2.1)
   if now is not None and np.isfinite(arr[now]):
    t,v=xy(now);g.line((t,top),(t,bot),dark,1);g.circ(t,v,4.5,dark,white,1)
+def saying(row):
+ said=row.get('speech',{});word=said.get('word','')
+ if word.encode('latin-1','ignore').decode('latin-1')!=word:word=''  # this font cannot draw it, the data has it
+ return '  '.join(filter(None,(word,said.get('shape'))))
 def dash(i):
  g=Board(1440,810)
  row=frames[i];cue=info['events'][row['cueId']]
@@ -283,8 +329,11 @@ def dash(i):
  fit(g,527,444,states or cue['title'],17,500)
  g.rect(1072,107,344,363,white)
  label(g,1093,139,'03   EXPRESSION')
- if haseyes(i):eyesymbol(g,i,1243,213,1.39)
- if hasmouth(i):lipsymbol(g,i,1243,286,1.47)
+ if 'look' in row:
+  z=fitz.get_text_length('LOOK  '+row['look']['target'],fontname=fonts[3],fontsize=15)
+  label(g,1398-z,139,'LOOK  '+row['look']['target'],plum)
+ if haseyes(i):eyesymbol(g,row,1243,213,1.39)
+ if hasmouth(i):lipsymbol(g,row,1243,286,1.47)
  if not haseyes(i) and not hasmouth(i):label(g,1100,230,'NO FACIAL KEYS')
  g.line([1093,341],[1395,341],grid)
  for j,(nm,key,c) in enumerate([('Lid A','lidOpenA',sea),('Lid B','lidOpenB',sea),('Jaw','jawOpen',rose),('Tongue','tongueShow',rose)]):
@@ -294,10 +343,11 @@ def dash(i):
   if val>0:g.rect(1170,yy-5,164*val,7,c)
   label(g,1352,yy+4,'%.2f'%val,gray,15)
  g.rect(506,488,910,238,white);label(g,527,520,'04   TIMING')
- series=list(lines)[:4]
+ series=list(lines)[:5]
+ if 'speech' in row:g.txt(1135,520,saying(row),16,plum,1,'right')
  chart(g,527,539,610 if hasswatch(i) else 852,165,series,i)
  if hasswatch(i):
-  label(g,1173,520,'05   CLOTH ESTIMATE',plum);swatch(g,i,1165,535,220,144)
+  label(g,1173,520,'05   CLOTH ESTIMATE',plum);swatch(g,row,1165,535,220,144)
   label(g,1172,697,'FOLD  %.2f'%row['surface'].get('foldA',0),plum)
  for k in range(9):
   u=40+k/8*1358;g.txt(u,785,'%.2f'%(k/8*(n-1)/fps),15,gray,3,'center')
