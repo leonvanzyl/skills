@@ -84,7 +84,11 @@ Members read and report. They never edit, create or delete files, install anythi
 
 **Disputes.** If you think a point is wrong, goes beyond what the user asked for, or conflicts with the user's instructions or with another member, don't skip it quietly: make the call, give your reason in the next brief, and let the members rescore. The user's instructions beat any critic. Still unresolved after two rounds: ask the user. A checklist item changes only as The checklist, step 6, allows.
 
-**No shortcuts.** Don't lower the bar, argue for a score, tell members what to score, or trim the brief to hide weak spots.
+**No shortcuts.** Don't lower the bar, argue for a score, tell members what to score, or trim the brief to hide weak spots. Telling members what passed in earlier rounds, or how serious you think a known fault is, is telling them what to score: a council given both can echo the agent's own "minor" back round after round and pass work the user can see is broken.
+
+**Look yourself first.** For visual work, write your own verdict on the blocking checklist items before reading any member's reply. Members can fail the work; they can't rescue what you can see is wrong. Never report a pass without listing the faults you can see.
+
+**Don't design by critic.** A member's suggested fix is evidence of a fault, not a design brief. Fix the fault within what the user asked for. Don't follow a suggestion that pulls the work away from the request just because it would satisfy a checklist item.
 
 ## Commands
 
@@ -135,7 +139,7 @@ READ-ONLY: do not edit, create, move or delete any file, install anything, or ru
 <checklist.md, whole, plus any item added since round 1 and why>
 
 ## Previous rounds
-<round 2 onward: the issues raised, what was changed for each, and any point disputed, with the reason. No scores.>
+<round 2 onward: the issues raised, what was changed for each, and any point disputed, with the reason. No scores, nothing on what passed or which member passed it, and no severity of your own for any issue: members judge each round fresh.>
 
 ## How to judge
 Judge the work against the request, as an expert in this field would. Be harsh and specific. No praise, no padding. Check the work yourself; do not trust the summary above. Don't ask for more than the request and the checklist call for.
