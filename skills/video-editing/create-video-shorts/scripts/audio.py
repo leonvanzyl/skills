@@ -1,9 +1,11 @@
 """Every sound of a short, and the stems + mix.
 usage: python audio.py s1  -> reads cut.json, gfx/sfx_events.json (+ the gfx pages' reveals), <sk>/events_extra.json,
-                              <sk>/music/pick.json ; writes <sk>/stems/*.wav, <sk>/mix.wav, <sk>/music.json, <sk>/sfx_log.json
+                              shorts.json ; writes <sk>/stems/*.wav, <sk>/mix.wav, <sk>/music.json, <sk>/sfx_log.json
 SFX: real recordings from the skill's royalty-free library (assets/sfx, sfxlib.py: rotated, whooshes and risers land
 their loudest moment on the cut). Without the library, the synthesized sounds below stand in.
-Music: the generated take music_takes.py picked (or shorts.json music.file); without one, the synthesized bed (music.py)."""
+Music: NONE by default (Leon, 2026-12-08: no music in the shorts): the mix is voice + SFX + riser and no music stem is
+written. Only an explicit shorts.json "music": {"on": true, ...} (when he asks for it) plays the track he
+supplied (music.file), else the synthesized bed (music.py). Never an AI music model (Leon, 2026-12-24)."""
 import json, sys, os, re, glob, zlib, numpy as np, soundfile as sf, pyloudnorm as pyln
 from scipy import signal
 sys.path.insert(0, 'scripts'); import sfxlib
@@ -108,7 +110,7 @@ TARGET = dict(sfxlib.SHORTS_TARGET, **SH.get('sfx_levels', {}))
 RULES = dict(sfxlib.SHORTS_RULES, **SH.get('sfx_rules', {}))
 VSPEECH = sfxlib.speech_loudness(voice)
 LIB_CAT = {'click': 'click', 'pop': 'pop', 'chime': 'chime', 'whoosh': 'whoosh', 'highlight': 'highlight', 'ding': 'ding',
-           'sting': 'sting', 'key': 'typing', 'tick': 'typing', 'riser': 'riser'}
+           'sting': 'sting', 'thud': 'thud', 'key': 'typing', 'tick': 'typing', 'riser': 'riser'}
 # Leon's picks from the long-form edits: the minimal hit on the hook end, the cinematic build as the riser
 LIB = sfxlib.Library(prefer=SH.get('sfx_prefer') or {'sting': ['hit_minimal'], 'riser': ['cinematic_build']})
 USE_LIB = bool(LIB.cats) and SH.get('sfx_library', True)
@@ -191,48 +193,52 @@ else:
 i1 = int(round(JOIN * SR)); i0 = i1 - len(rs); a = max(0, i0)
 ris[a:i1] = rs[a - i0:]
 
-# ---------------- music: the generated take (or a given file), else the synthesized bed ----------------
-mp = SH.get('music', {})
-pick = json.load(open(f'{sk}/music/pick.json', encoding='utf-8')) if os.path.exists(f'{sk}/music/pick.json') else None
-src = mp.get('file') or (pick['file'] if pick and os.path.exists(pick.get('file', '')) else None)
-if src:
+# ---------------- music: none unless shorts.json asks for it ("music": {"on": true}); then a given
+# file, or the synthesized bed ----------------
+mp = SH.get('music') or {}
+MUSIC_ON = isinstance(mp, dict) and mp.get('on') is True
+src = mp.get('file') if MUSIC_ON else None
+if not MUSIC_ON:
+    mus = np.zeros((N, 2)); mparams = dict(source='none'); under = None
+elif src:
     x, sr = sf.read(src, dtype='float32', always_2d=True)
     if sr != SR: x = signal.resample_poly(x, SR, sr, axis=0).astype(np.float32)
     if x.shape[1] == 1: x = np.repeat(x, 2, 1)
-    off = int(float(mp.get('file_offset', 0.0)) * SR)             # a take from music_takes.py is already cut: its lift is on JOIN
+    off = int(float(mp.get('file_offset', 0.0)) * SR)             # where in the track to start, so its lift lands on JOIN
     mus = x[off:off + N, :2].astype(np.float64)
     if len(mus) < N: mus = np.pad(mus, ((0, N - len(mus)), (0, 0)))
-    side = pick if (pick and src == pick.get('file')) else {}
-    mparams = dict(source='generated' if side else 'file', file=src, file_offset=float(mp.get('file_offset', 0.0)),
-                   style=side.get('style', mp.get('style', '-')), take=side.get('take'), seed=side.get('seed'),
-                   model=side.get('model'), prompt=side.get('prompt'), bpm=side.get('bpm'), licence=side.get('licence'),
-                   alternatives=side.get('alternatives'))
+    mparams = dict(source='file', file=src, file_offset=float(mp.get('file_offset', 0.0)), style=mp.get('style', '-'))
     under = float(mp.get('under_voice_lu', 15))     # Leon's hook-music lesson: 18 LU under was barely there, 15 reads
 else:
     sys.path.insert(0, 'scripts'); import music as MUS
     KEYS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
     key_ = mp.get('key'); key_ = KEYS.index(key_) if isinstance(key_, str) and key_ in KEYS else key_
     seed = int(mp.get('seed', zlib.crc32((SH.get('title', '') + '|' + sk).encode()) % 1000003))
-    syn_style = mp.get('style') if mp.get('style') in MUS.STYLES else 'lofi'
+    syn_style = {'dark_tech': 'ambient', 'glitch_idm': 'ambient'}.get(mp.get('style', 'dark_tech'), mp.get('style'))   # calm presets -> the ambient bed
+    syn_style = syn_style if syn_style in MUS.STYLES else 'lofi'
     mus, mparams = MUS.render(syn_style, seed, END, drop=JOIN, bpm=mp.get('bpm'), key=key_, mood=mp.get('mood'))
     mus = mus.astype(np.float64)[:N]
     if len(mus) < N: mus = np.pad(mus, ((0, N - len(mus)), (0, 0)))
     mparams = dict(source='synthesized', **mparams)
     under = float(mp.get('under_voice_lu', 17))     # the synthesized beds sat at -31 LUFS under a -14 LUFS voice
-fi = int(0.8 * SR); mus[:fi] *= np.linspace(0, 1, fi)[:, None]
-fo = int(1.2 * SR); mus[-fo:] *= np.linspace(1, 0, fo)[:, None] ** 1.5
-v_lufs = meter.integrated_loudness(voice)
-target = v_lufs - under
-mus *= 10 ** ((target - meter.integrated_loudness(mus)) / 20)
-venv = np.abs(voice.mean(1)); venv = signal.filtfilt(*signal.butter(1, 6 / (SR / 2)), venv)
-duck = 1 - 0.45 * np.clip(venv / (np.percentile(venv, 90) + 1e-9), 0, 1)
-mus *= duck[:, None]
-mparams.update(level_lufs=round(float(target), 1), under_voice_lu=under, riser=rstem, sfx_library=LIB.dir if USE_LIB else None)
+if MUSIC_ON:
+    fi = int(0.8 * SR); mus[:fi] *= np.linspace(0, 1, fi)[:, None]
+    fo = int(1.2 * SR); mus[-fo:] *= np.linspace(1, 0, fo)[:, None] ** 1.5
+    v_lufs = meter.integrated_loudness(voice)
+    target = v_lufs - under
+    mus *= 10 ** ((target - meter.integrated_loudness(mus)) / 20)
+    venv = np.abs(voice.mean(1)); venv = signal.filtfilt(*signal.butter(1, 6 / (SR / 2)), venv)
+    duck = 1 - 0.45 * np.clip(venv / (np.percentile(venv, 90) + 1e-9), 0, 1)
+    mus *= duck[:, None]
+    mparams.update(level_lufs=round(float(target), 1), under_voice_lu=under)
+mparams.update(riser=rstem, sfx_library=LIB.dir if USE_LIB else None)
 json.dump(mparams, open(f'{sk}/music.json', 'w'), indent=1)
 print('music:', {k: v for k, v in mparams.items() if k not in ('prompt', 'alternatives')})
 
 os.makedirs(f'{sk}/stems', exist_ok=True)
-for nm, x in [('voice', voice), ('sfx', sfx), ('riser', ris), ('music', mus)]:
+stems = [('voice', voice), ('sfx', sfx), ('riser', ris)] + ([('music', mus)] if MUSIC_ON else [])
+if not MUSIC_ON and os.path.exists(f'{sk}/stems/music.wav'): os.remove(f'{sk}/stems/music.wav')   # no stale music stem
+for nm, x in stems:
     sf.write(f'{sk}/stems/{nm}.wav', x[:N].astype(np.float32), SR, subtype='PCM_24')
 mix = voice + sfx + ris + mus
 # true-peak limiter (spec: final mix <= -1 dBFS true peak). 4x oversampled peak detection, 1.5 ms look-ahead (minimum
@@ -256,4 +262,4 @@ print(f'{sk}: true peak after limiter {20 * np.log10(tp):.2f} dBTP')
 sf.write(f'{sk}/mix.wav', mix.astype(np.float32), SR, subtype='PCM_24')
 print(f"{sk}: END={END:.3f}s N={N} events={len(ev)} sounds={len(log)} ({'library ' + LIB.dir if USE_LIB else 'synthesized'}) "
       f"voice_peak={20*np.log10(vpeak):.1f}dBFS mix_peak={20*np.log10(np.abs(mix).max()):.1f} mix_lufs={meter.integrated_loudness(mix):.1f} "
-      f"music_lufs={meter.integrated_loudness(mus+1e-9):.1f}")
+      + (f"music_lufs={meter.integrated_loudness(mus+1e-9):.1f}" if MUSIC_ON else "no music"))

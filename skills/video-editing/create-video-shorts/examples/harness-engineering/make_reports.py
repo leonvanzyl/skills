@@ -157,7 +157,7 @@ def write(sk):
     L = []
     L.append(f'# Short {NN}: "{S["title"]}"\n')
     L.append(f'- **File:** `final.mp4`, 1080×1920, 60 fps, H.264 High, AAC 48 kHz stereo, {END:.3f} s ({int(nb):,} frames).')
-    L.append(f'- **Stems:** `stems/voice.wav`, `stems/sfx.wav`, `stems/riser.wav` and `stems/music.wav`. All run the full {END:.3f} s, 48 kHz.')
+    L.append(f'- **Stems:** `stems/voice.wav`, `stems/sfx.wav` and `stems/riser.wav`' + (' and `stems/music.wav`' if M.get('source') != 'none' else '') + f'. All run the full {END:.3f} s, 48 kHz.')
     L.append(f'- **Cover (frame 0):** "{S["cover"][0]} / {S["cover"][1]}", written by me from the hook, since no title was given.')
     L.append('- **CTA:** the "Watch the full video" card (your rule: every short sends viewers to the full video), not a comment keyword.')
     L.append(f'- **Thumbnail:** `thumbnail.jpg` from {h["thumb"]}')
@@ -220,14 +220,14 @@ def write(sk):
         what = 'the CTA text' if src == 'cta' else 'in the graphic'
         L.append(f"| {ks[0]['t']:.3f}–{ks[-1]['t']:.3f} | typing ({what}): {len(ks)} single real key strokes ({', '.join(sorted(set(k['sound'] for k in ks)))}) | −20 to −22 dB | {src} |")
     L.append(f"\n- **Riser:** \"cinematic build\" from the library, with its loudest moment exactly on the hook join at {C['runs'][0]['T1']:.3f} s, at −12 dB. A minimal hit (sting) lands on the same frame.")
-    if M['source'] == 'file':
-        L.append(f"- **Music:** the long-form hook track you picked, **cand_3** (ACE-Step 1.5 XL, seed 3307, uplifting cinematic, 105 bpm, D major). It starts {M['file_offset']:.2f} s into the track, so its lift lands on the hook join. You rejected s1's generated take 2 (\"terrible\"). Takes 1 and 3 are still in `music_takes/` to compare, and `cand_3 (in the short).mp3` is the track that's used.")
+    if M.get('source') == 'none':      # the shorts have no music since 2026-12-08 (audio.py writes source 'none')
+        L.append('- **Music:** none (no music in the shorts).')
+    elif M['source'] == 'file':
+        L.append(f"- **Music:** the track you supplied (`{os.path.basename(M['file'])}`). It starts {M['file_offset']:.2f} s into the track, so its lift lands on the hook join.")
     else:
-        alts = M.get('alternatives', [])
-        why = '; '.join(f"take {a['take']} scored {a['score']} ({a['why']})" if a['score'] is not None else f"take {a['take']} was ruled out ({a['why']})" for a in alts)
-        L.append(f"- **Music:** generated locally with ACE-Step 1.5 XL (`{M['model']}`). Style {M['style']}, take {M['take']}, seed {M['seed']}, {M['bpm']} bpm. MIT licence; the model card allows commercial use of the outputs.")
-        L.append(f"  - Picked automatically for the lift that lands best on the hook join. The takes it beat: {why}. All three are in `music_takes/`, the one used marked.")
-    L.append(f"  - Level: 15 LU under your voice (about −29 LUFS), sidechain-ducked about 5 dB more while you speak, with a 0.8 s fade-in and a fade-out that ends exactly on END.")
+        L.append(f"- **Music:** the synthesized bed (`music.py`), style {M.get('style')}.")
+    if M.get('source') != 'none':
+        L.append(f"  - Level: 15 LU under your voice (about −29 LUFS), sidechain-ducked about 5 dB more while you speak, with a 0.8 s fade-in and a fade-out that ends exactly on END.")
     L.append(f"- **Mix:** {lufs} LUFS integrated, {tp} dBFS true peak.\n")
     L.append('## 8. Fact check (2+ sources each; the long-form research in `captures/facts.json`)')
     L += ['- ' + f for f in h['facts']]

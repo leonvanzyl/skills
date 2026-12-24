@@ -83,6 +83,7 @@ def main():
     N = int(round(end / fps * SR)); voice = np.zeros((N, 2), np.float32)
     cache = {}
     for it in items:
+        if 'explainer' in os.path.basename(it['audio_file']).lower(): continue    # the explainer inserts' audio is on A4, not Leon's voice
         f = cache.setdefault(it['audio_file'], audio48(it['audio_file']))
         a0 = int(round(it['audio_t0'] * SR)); n = int(round((it['rec1'] - it['rec0']) / fps * SR))
         x, _ = sf.read(f, start=a0, stop=a0 + n, dtype='float32', always_2d=True)

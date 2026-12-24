@@ -6,7 +6,7 @@ built it. Copy their patterns (not their content), and look at `look/` to see wh
 
 | File | What it is |
 |---|---|
-| `shorts.json` | the plan: 5 shorts, their lines (source times), layouts, word-level camera switches, covers, highlights, music |
+| `shorts.json` | the plan: 5 shorts, their lines (source times), layouts, word-level camera switches, covers, highlights (its `music` keys were removed when the shorts dropped music, 2026-12-08) |
 | `GFX_BRIEF.md` | the brief the three long-lived graphics agents worked from (the template's newer sections all come from it) |
 | `gfx_a.py` + `prep_assets_a.py` | agent A, s1 + s5 (12 compositions): real sources and real footage |
 | `gfx_b.py` + `prep_assets_b.py` | agent B, s2 + s3 (13 compositions): concept diagrams at true scale, real CLI / docs |
@@ -30,6 +30,11 @@ Paths inside the files are that project's (`C:\Users\leon\Videos\Skool\YouTube\M
 
 What made these the right five:
 - **One self-contained idea each**, understandable with no context from the long video. Five different ideas, no overlap.
+- **A self-contained story** (Leon, 2026-11-14, added after viewers said some shorts "made no sense"):
+  - a natural start and an end that closes the loop
+  - every reference resolves inside the short
+  - no answer without its question
+  - pass the story test before briefing the graphics (editing-spec.md INPUTS)
 - **A hook with something concrete in it:** a number, a cost, a question, a striking image. When the best hook sits later
   in the source, it moves to the front (s1's hook is from 572 s and s2's from 726 s, after the lines that follow them).
 - **The speaker's own summary line as the outro,** even from much later in the video (s3's outro is from 208 s, its
@@ -70,7 +75,7 @@ What made these the right five:
 - **Sound:**
   - 12-17 library SFX per short plus the CTA typing (single real key strokes), one hit on the hook join, and a riser
     peaking on it.
-  - Music generated per short in a style that fits the topic (cinematic, electro_pop for the tool demo, indie for the
+  - (These five had generated music; since 2026-12-08 the shorts have none: voice, SFX and the riser only.) Music generated per short in a style that fits the topic (cinematic, electro_pop for the tool demo, indie for the
     playful 3D office), 15 LU under the voice.
   - s1 uses the long-form's hook track (cand_3) after Leon rejected its generated take.
 
@@ -95,12 +100,11 @@ What made these the right five:
   its compositions first, checked the contact sheets, then ran the full 240 fps renders. Never one agent per few
   compositions (Leon: few long-lived agents).
 - **Meanwhile:**
-  - `music_takes.py` for all five shorts: 3 takes each, one model load.
-  - `prep.sh` for all five: 29 camera clips in 29 s, then 16 RVM mattes in 4.6 min (slowed by GPU contention with the
-    music generation; much faster on an idle GPU).
+  - `prep.sh` for all five: 29 camera clips in 29 s, then 16 RVM mattes in 4.6 min (the GPU was
+    busy; much faster on an idle one).
 - **Finish:** `finish.sh` about 70 s per short, then the thumbnail pick, the reports and `PUBLISH.md`.
 
-## What went wrong and is now fixed in the skill (details in `references/lessons.md`)
+## What went wrong and is now fixed in the skill (the rules live in editing-spec.md, graphics.md and pipeline.md)
 - **On-lens pose:** here the frontal pose was the lens, the opposite of an older note. Calibrate on frames.
 - **Camera switch times** snapped a word early from the batched transcript; they now come from the ALIGNED words.
 - **One-word caption flashes** at line starts; now there's a 60 ms J-cut lead.
@@ -108,5 +112,4 @@ What made these the right five:
 - **"Bölük" turned into "BÃ¶lÃ¼k"** in a caption chip (Windows cp1252). The scripts now read UTF-8, and
   `check_text.py` stops `finish.sh` on garbled text.
 - **The full video's live title** differed from the file name. Read it with YouTube oEmbed (spec 8b).
-- **A rejected music take:** play a given track (`music.file` + `file_offset`), not a regenerated take.
 - **No sponsor** that isn't this video's sponsor (no Upstash anywhere).

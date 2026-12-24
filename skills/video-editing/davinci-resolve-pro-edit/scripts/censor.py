@@ -30,6 +30,7 @@ import numpy as np, cv2
 sys.path.insert(0, 'scripts'); import config as C, media as M
 
 HALF = 2                       # detection at half resolution
+SCALE = f'scale={C.TW}:{C.TH}:flags=bicubic'   # n8n-harness: 1440p DESKTOP sources under a 4K timeline
 
 
 def beat(bid):
@@ -211,12 +212,18 @@ def censor_patch(rgb, m, b):
 
 
 def censor_yuv(planes, polys, b):
-    """the same blur on a frame's native YUV planes (zoom.py bakes it in before the camera moves)"""
-    m = mask_of(polys)
+    """the same blur on a frame's native YUV planes (zoom.py bakes it in before the camera moves).
+    n8n-harness: the planes are the SOURCE's size (1440p desktop under a 4K timeline) - polys are in timeline px, so
+    they, the dilation, the pad and the block are scaled to the plane (the 4K mask put the blur in the wrong place)."""
+    PH, PW = planes[0].shape[:2]; k = PW / C.TW
+    m = np.zeros((PH, PW), np.uint8)
+    for p in polys: cv2.fillPoly(m, [np.round(np.array(p, np.float64) * k).astype(np.int32)], 255)
+    kd = max(3, int(round(17 * k)) | 1)
+    m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kd, kd)))
     ys, xs = np.where(m > 0)
     if not len(ys): return planes
-    pad = 48; blk = b.get('block', 24)
-    x0, x1 = max(0, xs.min() - pad) // 2 * 2, min(C.TW, xs.max() + pad + 1); y0, y1 = max(0, ys.min() - pad) // 2 * 2, min(C.TH, ys.max() + pad + 1)
+    pad = int(round(48 * k)); blk = max(4, int(round(b.get('block', 24) * k)))
+    x0, x1 = max(0, xs.min() - pad) // 2 * 2, min(PW, xs.max() + pad + 1); y0, y1 = max(0, ys.min() - pad) // 2 * 2, min(PH, ys.max() + pad + 1)
     x1 -= (x1 - x0) % 2; y1 -= (y1 - y0) % 2
     out = []
     for pl, s in zip(planes, (1, 2, 2)):
@@ -234,6 +241,29 @@ def censor_yuv(planes, polys, b):
 _BAKE = None
 
 
+def load_track(bid, b=None):
+    """censor/<id>_track.json with its frames on the beat's CURRENT programme frames. The file records the beat start it
+    was tracked on (f0); a recut that moves the beat shifts every frame by the difference. (Claude Code crash course,
+    review 2: a zoom re-rendered after a recut baked no blur for its first 11 s - the tracks were still keyed to the
+    old timing, and a private list showed.) A file without f0 must lie inside the beat, or this stops."""
+    b = b or beat(bid); Tk = json.load(open(f'censor/{bid}_track.json'))
+    f0, f1 = M.frames_of(b['t0'], b['t1'])
+    if 'f0' in Tk:
+        sh = f0 - Tk['f0']
+    else:
+        ks = [int(k) for k in Tk['frames']]
+        if ks and (min(ks) < f0 - 2 or max(ks) > f1 + 2):
+            raise SystemExit(f"censor/{bid}_track.json covers frames {min(ks)}-{max(ks)} but {bid} runs {f0}-{f1}: it was tracked "
+                             "on another cut - store the beat start it was tracked on as f0 (then it is re-based) or re-track it")
+        sh = 0
+    if sh:
+        Tk['frames'] = {str(int(k) + sh): v for k, v in Tk['frames'].items()}
+        Tk['transition_frames'] = [n + sh for n in Tk.get('transition_frames') or []]
+        if Tk.get('transition_patches'): Tk['transition_patches'] = {str(int(k) + sh): v for k, v in Tk['transition_patches'].items()}
+    Tk['f0'], Tk['f1'] = f0, f1
+    return Tk
+
+
 def baked(n, planes):
     """zoom.py: censor programme frame n's planes if any censor beat covers it"""
     global _BAKE
@@ -241,7 +271,7 @@ def baked(n, planes):
         _BAKE = {}
         for b in M.plan()['beats']:
             if b['kind'] != 'censor' or not os.path.exists(f'censor/{b["id"]}_track.json'): continue
-            for k, v in json.load(open(f'censor/{b["id"]}_track.json'))['frames'].items():
+            for k, v in load_track(b['id'], b)['frames'].items():
                 _BAKE.setdefault(int(k), []).append((v['polys'], b))
     for polys, b in _BAKE.get(n, []): planes = censor_yuv(planes, polys, b)
     return planes
@@ -251,13 +281,13 @@ def zoom_frames():
     """programme frames that a zoom clip covers: the zoom bakes the censor in, so the overlay stays clear there"""
     out = set()
     for b in M.plan()['beats']:
-        if b['kind'] == 'zoom':
+        if b['kind'] in ('zoom', 'gfx', 'fix'):               # n8n-harness: graphics cover the screen too; a fix clip bakes the blur in too
             f0, f1 = M.frames_of(b['t0'], b['t1']); out.update(range(f0, f1))
     return out
 
 
 def render(bid, tag=None):
-    b = beat(bid); Tk = json.load(open(f'censor/{bid}_track.json'))
+    b = beat(bid); Tk = load_track(bid, b)
     f0, f1 = M.frames_of(b['t0'], b['t1']); F = Tk['frames']
     seq = frames_seq(f0, f1)
     Z = zoom_frames(); skipped = 0
@@ -268,7 +298,7 @@ def render(bid, tag=None):
                          '-c:v', 'prores_ks', '-profile:v', '4444', '-alpha_bits', '16', '-vendor', 'apl0',
                          '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', out])
     canvas = np.zeros((C.TH, C.TW, 4), np.uint8); dirty = None
-    gen = {r[0][0]: M.decode([(f, it, s) for (n, f, it, s) in r], C.TW, C.TH) for r in runs(seq)}
+    gen = {r[0][0]: M.decode([(f, it, s) for (n, f, it, s) in r], C.TW, C.TH, vf=SCALE) for r in runs(seq)}
     cur = None; done = 0
     for (n, f, it, s) in seq:
         if n in gen: cur = gen[n]
@@ -297,7 +327,7 @@ def ref(t, out=None):
     if seq[0][1] is None: print(t, 'is on a V1 transition - pick another time'); return
     it = seq[0][2]
     full = frames_seq(it['rec0'], it['rec1']); k = n - it['rec0']
-    rgb = M.decode_at([(f_, it_, s_) for (_, f_, it_, s_) in full], k, C.TW, C.TH)
+    rgb = M.decode_at([(f_, it_, s_) for (_, f_, it_, s_) in full], k, C.TW, C.TH, vf=SCALE)
     out = out or f'censor/ref_{t:.1f}.png'
     os.makedirs(os.path.dirname(out) or '.', exist_ok=True)
     cv2.imwrite(out, cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR))
@@ -305,14 +335,14 @@ def ref(t, out=None):
 
 
 def preview(bid, ts):
-    b = beat(bid); Tk = json.load(open(f'censor/{bid}_track.json')); F = Tk['frames']
+    b = beat(bid); Tk = load_track(bid, b); F = Tk['frames']
     os.makedirs('preview', exist_ok=True)
     for t in ts:
         n = int(round(t * C.FPS)); seq = frames_seq(n, n + 1)
         if seq[0][1] is None: print(t, 'on a transition'); continue
         (_, f, it, s) = seq[0]
         full = frames_seq(it['rec0'], it['rec1']); k = n - it['rec0']
-        rgb = M.decode_at([(f_, it_, s_) for (_, f_, it_, s_) in full], k, C.TW, C.TH)
+        rgb = M.decode_at([(f_, it_, s_) for (_, f_, it_, s_) in full], k, C.TW, C.TH, vf=SCALE)
         out = rgb.copy()
         polys = F.get(str(n), {}).get('polys')
         if polys:
@@ -330,7 +360,7 @@ def transition(bid, mov, first):
     transition (ECC, affine, coarse to fine), warp that frame's mask onto it, widen it by the frame's own motion
     (the transition blurs) and blur the RENDERED pixels under it. Writes censor/trans/<n>.png + the track's
     transition_patches."""
-    b = beat(bid); path = f'censor/{bid}_track.json'; Tk = json.load(open(path)); F = Tk['frames']
+    b = beat(bid); path = f'censor/{bid}_track.json'; Tk = load_track(bid, b); F = Tk['frames']
     tf = sorted(Tk['transition_frames'])
     if not tf: print('no transition frames'); return
     ref_n = tf[0] - 1

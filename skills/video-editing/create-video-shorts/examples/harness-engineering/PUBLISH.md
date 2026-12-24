@@ -1,3 +1,5 @@
+> Use this file for its LAYOUT only. Its titles and hooks were written under a retired rule (a "power word" in every title), which made them sound alike. Titles: spec 8b.
+
 # Publishing package
 
 The full video every Short links to: **"Harness Engineering: Make Any Coding Agent 10x Better"**, https://www.youtube.com/watch?v=z1EaBe9oIME. It's the live YouTube title, checked on 14 October 2026; the file name says "The 3 Levels of Harness Engineering (Beginner to Pro)". If you rename the video, update the 🎬 lines.

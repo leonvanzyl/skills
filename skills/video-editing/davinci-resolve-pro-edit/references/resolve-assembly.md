@@ -12,9 +12,9 @@ Every call below was run on Resolve Studio 21.1 with MCP 2.103 on the first proj
 | New timeline | `timeline duplicate {name: "<base> - Pro Edit v1", analysis_run_id}` | Keeps everything the editor did (transitions, sounds, titles, markers, start timecode) and becomes the current timeline. Never rebuild the timeline from source ranges: that silently drops titles, generators and transitions. If the name exists, use v2, v3... |
 | Existing tracks | `timeline get_track_count {track_type: "video" / "audio"}` | Feed to `place.py plan --video-tracks N --audio-tracks M`. |
 | Add tracks | `timeline add_track {track_type: "video", analysis_run_id}`; audio: `{track_type: "audio", options: {audio_type: "stereo"}, analysis_run_id}` | Audio defaults to MONO without `audio_type`. Appends at the top. |
-| Name tracks | `timeline set_track_name {track_type, index, name, analysis_run_id}` | The key is `index`, not `track_index`. Names: PE Graphics, PE Overlays, PE Censor (only with a censor beat), PE SFX, PE Music, PE Riser. |
+| Name tracks | `timeline set_track_name {track_type, index, name, analysis_run_id}` | The key is `index`, not `track_index`. Names: PE Graphics, PE Overlays, PE Censor (only with a censor beat), PE SFX, PE Music, PE Riser, PE SFX 2 / 3 (overlapping SFX: one track drops the later clip). |
 | A bin | `media_pool add_subfolder {name: "Pro Edit"}`, then `{name: "<timeline>", parent_path: "Pro Edit"}` | `safe_import_media` needs the folder to exist. |
-| Import | `media_pool safe_import_media {paths: [...], target_folder: "Pro Edit/<timeline>"}` | Returns `clips: [{name, id, file_path, duration}]`; save the whole result as `import_result.json` for `place.py ids`. Raw `import_media` returns only a count and lands in whatever folder is current (after an archive that is the Archive bin). |
+| Import | `media_pool safe_import_media {paths: [...], target_folder: "Pro Edit/<timeline>"}` | Returns `clips: [{name, id, file_path, duration}]`; save the whole result as `import_result.json` for `place.py ids`. Raw `import_media` returns only a count and lands in whatever folder is current (after an archive that is the Archive bin). A long reply (111 files) is too big to copy by hand: dump the bin with `run_inline` (`GetClipList()` -> name, `GetUniqueId()`, `GetClipProperty('File Path')`) into `import_result.json`. |
 | Existing markers | `timeline_markers get_all` | Save as `existing_markers.json` - a duplicated clean cut brings its review markers, and Resolve keeps one marker per frame. |
 | Place everything | `media_pool append_to_timeline {clip_infos: <append_clip_infos.json>}` | ONE call for all clips. Rows: `media_pool_item_id, start_frame, end_frame (exclusive), record_frame (relative to the timeline start), track_index, media_type (1 video, 2 audio)`. Not archived. The response lists every item on the timeline (huge on long timelines) - read `success`, `count` and `verified`. |
 | Punch-ins | `timeline bulk_set_item_properties {ops: <bulk_ops.json>, readback: true}` | `ops: [{timeline_item: {track_type: "video", track_index: 1, item_index: <v1>}, transform: {ZoomX, ZoomY, Pan, Tilt}}]`. Not archived; returns per-key `success` + `readback`. |
@@ -30,7 +30,7 @@ Every call below was run on Resolve Studio 21.1 with MCP 2.103 on the first proj
 - Look at the result: `timeline_frame capture {frame, quality: "preview", max_width: 1280}` inside a zoom, on a
   punch-in with a keyword pop, inside a split and on a CTA card. Add `timeline_name: "<clean cut>"` to capture the
   same frame from the clean cut for a before/after (it switches and restores the current timeline). It renders one
-  frame through the Deliver page and resets the project's render target directory, file name and mark range - say
+  frame through the Deliver page and resets the project's render target directory, file name, mark range and format (to JPEG) - say
   so in the report. One capture once hung for 30 minutes on a 16-minute timeline: for more than a frame or two,
   make the 1080p review render instead (pipeline.md section 7, step 12) and decode frames from the file - the user
   gets a review copy out of it too.
@@ -50,7 +50,8 @@ Every call below was run on Resolve Studio 21.1 with MCP 2.103 on the first proj
   True and the render plays the track); disabling the clips works (`TimelineItem.SetClipEnabled(False)`, re-enable
   afterwards - `rs_stem.py`). `LoadRenderPreset('Audio Only')` renders a 24-bit WAV (the "Wave" format itself can't
   be set by `SetCurrentRenderFormatAndCodec`). `SetRenderSettings` returns False for the whole dict when ONE key is
-  rejected, so set keys one at a time to know which.
+  rejected, so set keys one at a time to know which. A RANGE render's In/Out marks come back on the timeline (and on
+  others it touched) just after the job ends, even when cleared: clear, wait a second, re-read `GetMarkInOut()`.
 - **What the API can't see in Fairlight:** track and bus effects (EQ, Voice Isolation, De-Esser, dynamics, plugins),
   fader levels and fader automation. A green fader that snaps back when moved is reading volume automation (on
   last-call -14 dB on the SFX tracks, there before anyone noticed); a limiter added on Bus 1 never reached the
@@ -74,6 +75,13 @@ Every call below was run on Resolve Studio 21.1 with MCP 2.103 on the first proj
 - A top-level `record_frame_mode` is ignored by `append_to_timeline`; the default (relative) is what `place.py` writes.
 - No transitions, no speed changes, no razor, no moving or trimming a placed clip through the API. The pro edit
   never needs them: every move is rendered into its own clip.
+- What the scripting API (`run_inline`) can do to a cut, keeping the track effects (the voice chain):
+  - `Timeline.DeleteClips(items, True)` ripple-deletes: every later clip moves, nothing is re-created. Trim whole V1/A1
+    pairs from the end backwards.
+  - A phrase inside a clip: `DeleteClips([v, a], False)`, append the kept pieces (`endFrame` exclusive), append a filler
+    of exactly the leftover gap, ripple-delete the filler, then `CopyGrades` from a neighbour.
+  - A rebuild in place: delete every item on V1/V3/A1, then ONE `AppendToTimeline`. Clip volumes and grades don't
+    survive: re-set them.
 - Titles and generators can't be placed on a chosen track/frame directly; the pro edit renders its own text
   (keyword pops, CTA) as alpha clips instead.
 - `timeline_item` actions address items by `track_type/track_index/item_index` only; `bulk_set_item_properties`

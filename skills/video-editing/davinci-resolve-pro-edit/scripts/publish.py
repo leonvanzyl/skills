@@ -1,16 +1,27 @@
 """Publishing files for the long-form upload, from the programme's word timings and edit_plan.json:
   <media_dir>/captions.srt   YouTube captions (verbatim minus fillers and noise tags; "five point five" -> "5.5"; the plan's
                              "caption_fixes" phrases applied; <= 2 lines of 42 chars, <= 6 s per cue)
-  <media_dir>/PUBLISH.md     SEO title, description, YouTube chapters, and the two community links exactly as written
-The title and description come from edit_plan.json -> "publish": {"title": ..., "description": ...}; write them
-from what the final edit actually says. Chapters come from edit_plan.json -> "chapters" and are checked against
-YouTube's rules (first at 0:00, at least 3, each at least 10 s).
+  <media_dir>/PUBLISH.md     the title, the description and the tags, ready to paste (the user's format, 2026-11-28)
+The description is built in this order (editing-spec section 7):
+  1. publish.sponsor     the sponsor's call to action - link and code verbatim from the brief (or Channel Plan's saved
+                         affiliate links); left out when the video has no sponsor
+  2. publish.description the SEO description: 2-3 natural, keyword-rich sentences, the primary keyword first
+  3. the two community links exactly as written (LINKS: Agentic Labs first, then the free community)
+  4. publish.links       the video's own resources (product site, repo, docs), one per line - optional
+  5. the chapters        publish.chapters [{t, title}] = the MAIN talking points only (each t one of the plan's chapter
+                         starts); falls back to the plan's "chapters" (which also drive the markers and section lower
+                         thirds, at a finer grain) - checked against YouTube's rules (first at 0:00, at least 3, each at
+                         least 10 s) and against the main-points grain (about one per 2.5 minutes at most)
+Tags come from publish.tags (a list) - keyword-researched with scripts/keyword_research.py and reviewed by hand - written
+as one comma-separated line of at most 435 characters (the channel's upload defaults add the rest of YouTube's 500).
 usage: python scripts/publish.py"""
 import sys, os, re, json
 sys.path.insert(0, 'scripts'); import config as C, media as M
 
-LINKS = ['🎁 Get the resources from this video + my free AI builder course: https://skool.com/leonvanzyl',
-         '🚀 Go deeper inside Agentic Labs: AI coding courses, live Q&A, weekly challenges, and direct access to me: https://skool.com/agentic-labs']
+LINKS = ['🚀 My exclusive AI engineering courses, live Q&As, workshops & deep dives: https://skool.com/agentic-labs',
+         '🎁 Free RAMP course + all the resources from my videos: https://skool.com/leonvanzyl']
+TAG_CHARS = 435            # YouTube allows 500; the channel's upload defaults add ~65
+MAIN_EVERY = 150           # description chapters: the main talking points only, about one per 2.5 minutes at most
 FILLERS = {'um', 'uh', 'erm', 'hmm', 'mm'}
 
 
@@ -36,7 +47,8 @@ def merge_words(words, phrases):
     """verbatim tokens -> readable tokens, BEFORE cues are cut (so a phrase never straddles two cues):
     'five point five' -> '5.5', then the plan's caption_fixes (multi-word phrases welcome) -> their replacement"""
     ws = [dict(w) for w in words]
-    fixes = [([_bare(t) for t in a.split()], b) for a, b in phrases.items()]
+    fixes = sorted(([_bare(t) for t in a.split()], b) for a, b in phrases.items())
+    fixes.sort(key=lambda f: -len(f[0]))      # the longest phrase wins (a one-word fix must not pre-empt a phrase that starts with it)
     out, k = [], 0
     while k < len(ws):
         w = ws[k]
@@ -91,21 +103,44 @@ def main():
     with open(os.path.join(C.MEDIA, 'captions.srt'), 'w', encoding='utf-8') as f:
         for k, c in enumerate(cs, 1):
             f.write(f"{k}\n{srt_tc(c['s'])} --> {srt_tc(max(c['e'], c['s'] + 0.5))}\n{c['text']}\n\n")
-    ch = sorted(PL.get('chapters', []), key=lambda c: c['t'])
+    pub = PL.get('publish', {})
+    plan_ch = sorted(PL.get('chapters', []), key=lambda c: c['t'])
+    ch = sorted(pub.get('chapters') or plan_ch, key=lambda c: c['t'])
     problems = []
     if ch and ch[0]['t'] > 0.01: problems.append('the first chapter must start at 0:00')
     if 0 < len(ch) < 3: problems.append('YouTube needs at least 3 chapters')
     for a, b in zip(ch, ch[1:] + [dict(t=P['dur'])]):
         if b['t'] - a['t'] < 10: problems.append(f"chapter '{a['title']}' is under 10 s")
-    pub = PL.get('publish', {})
+    if len(ch) > P['dur'] / MAIN_EVERY + 1:
+        problems.append(f"{len(ch)} chapters in {yt_tc(P['dur'])}: too many - list only the main talking points in publish.chapters "
+                        f"(at most ~{int(P['dur'] / MAIN_EVERY + 1)})")
+    starts = [c['t'] for c in plan_ch]
+    if pub.get('chapters') and starts:
+        for c in ch:
+            if min(abs(c['t'] - t) for t in starts) > 0.05:
+                problems.append(f"description chapter '{c['title']}' ({yt_tc(c['t'])}) is not one of the plan's chapter starts")
     title = pub.get('title', 'TODO: SEO title (<= 60 chars, main search term first)')
     desc = pub.get('description', 'TODO: 2-3 line SEO description of what the viewer learns')
-    lines = [f"# Publishing copy: {PL.get('new_timeline', P.get('timeline'))}", '', '**Title**', '```', title, '```', '', '**Description**', '```', desc, '']
-    if ch:
-        lines += ['Chapters:'] + [f"{yt_tc(c['t'])} {c['title']}" for c in ch] + ['']
-    lines += [LINKS[0], '', LINKS[1], '```', '', f'Captions: `captions.srt` ({len(cs)} cues) - upload it in YouTube Studio > Subtitles.']
+    sponsor = pub.get('sponsor')                       # str or list of lines; None = no sponsor
+    sponsor = [sponsor] if isinstance(sponsor, str) else (sponsor or [])
+    links = pub.get('links') or []
+    tags = [t.strip() for t in pub.get('tags', []) if t.strip()]
+    tagline = ', '.join(tags)
+    if not tags: problems.append('no tags: research them (scripts/keyword_research.py) into publish.tags')
+    if len(tagline) > TAG_CHARS: problems.append(f'tags are {len(tagline)} chars (max {TAG_CHARS})')
+    if len(title) > 60: problems.append(f'title is {len(title)} chars (max 60)')
+    body = []
+    if sponsor: body += sponsor + ['']
+    body += [desc, '', LINKS[0], '', LINKS[1], '']
+    if links: body += list(links) + ['']
+    if ch: body += ['Chapters:'] + [f"{yt_tc(c['t'])} {c['title']}" for c in ch]
+    while body and body[-1] == '': body.pop()
+    lines = [f"# Publishing copy: {title}", '', '**Title**', '```', title, '```', '',
+             '**Description**', '```'] + body + ['```', '', f'**Tags** ({len(tags)} tags, {len(tagline)} characters)', '```',
+             tagline or 'TODO: tags', '```', '', f'Captions: `captions.srt` ({len(cs)} cues) - upload it in YouTube Studio > Subtitles.']
     open(os.path.join(C.MEDIA, 'PUBLISH.md'), 'w', encoding='utf-8').write('\n'.join(lines) + '\n')
-    print(f"captions.srt: {len(cs)} cues | PUBLISH.md: {len(ch)} chapters | title {len(title)} chars")
+    print(f"captions.srt: {len(cs)} cues | PUBLISH.md: {len(ch)} chapters, {len(tags)} tags ({len(tagline)} chars) | title {len(title)} chars"
+          f"{' | sponsor CTA' if sponsor else ''}")
     for p in problems: print('  PROBLEM', p)
 
 

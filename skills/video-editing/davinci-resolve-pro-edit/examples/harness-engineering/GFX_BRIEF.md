@@ -11,7 +11,7 @@ Skill (read-only) = `C:\Users\leon\.claude\skills\davinci-resolve-pro-edit`.
 ## Read first (all of it)
 - `SKILL/references/graphics.md` - the engine API (CFG, cards, camera moves, depth of field, captures, splits, SFX, render loop)
 - `SKILL/references/editing-spec.md` sections 3 (gfx), 4 (geometry), 5 (graphics style), 6 (SFX) - the style contract
-- `SKILL/references/lessons.md` (graphics-related bullets: frame 0, blend modes, split geometry, render throttling)
+- `SKILL/references/graphics.md` (its render-and-check rules: frame 0, blend modes, split geometry, render throttling)
 - `SKILL/examples/gfx_example.py` - a worked config to copy patterns from
 - `W/gfx/engine.js`, `W/scripts/build_gfx_common.py` - what the engine really does (CFG_RENDER for custom per-frame UI)
 - `W/edit_plan.json` - the beats (t0/t1 are fixed: never change them; ask the lead if a beat's timing can't work)

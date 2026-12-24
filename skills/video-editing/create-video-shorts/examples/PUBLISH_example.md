@@ -1,3 +1,5 @@
+> Use this file for its LAYOUT only. Its titles and hooks were written under a retired rule (a "power word" in every title), which made them sound alike. Titles: spec 8b.
+
 # Publishing package
 
 ## Short 01: half-the-price  (file: edit/short-01_half-the-price/final.mp4)

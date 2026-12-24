@@ -4,8 +4,11 @@ chosen from what is on screen, and a checker for the timing rules the research a
 usage (cwd = W; after rs_content.py has written $M/_deliver/content.mp4 + tracks.json, and dyncam.py cfg):
   python scripts/dyncam_plan.py busy        # corner_busy.npy: edge density of the content layer under each corner, 2 samples a second
   python scripts/dyncam_plan.py targets     # dyncam_targets.json: what the narration points at - every zoom mark through its
-                                            # zoom's camera, the CTA cards, plus dyncam_targets_manual.json (clicks nobody marked)
-  python scripts/dyncam_plan.py draft       # dyncam_plan.json from the rules below; then EDIT it (the editor's judgment) and
+                                            # zoom's camera, the CTA cards, the lower thirds, plus dyncam_targets_manual.json (clicks nobody marked)
+  python scripts/dyncam_plan.py draft       # dyncam_plan.json from the rules below
+  python scripts/dyncam_plan.py tidy        # the approved corner rule: top-right unless a target is under it or a hint forces
+                                            # another; no-op keys dropped; no move straddles a webcam cut. Then EDIT it (the
+                                            # editor's judgment) and
   python scripts/dyncam_plan.py check       # the rules, on whatever the plan now says; exit 1 on an error
 
 States: FULL (the face full frame, at the camera item's own punch-in), CARD (a large portrait card on the right, the
@@ -107,6 +110,9 @@ def targets():
                     out.append([round(b['t0'] + t - 0.4, 2), round(b['t0'] + t + 0.6, 2), ox, oy, w * kk / C.UNIT, h * kk / C.UNIT, b['id']])
         if b['kind'] == 'cta':
             out.append([b['t0'], b['t1'], 64, 836, 900, 176, b['id']])      # overlay.py's CTA_BOX
+        if b['kind'] == 'words' and 'xy' not in b:                          # the broadcast bar at its bottom-left home
+            h = 124 if b.get('label') else 96                               # (section lower thirds: never under a bl window)
+            out.append([b['t0'], b['t1'], 64, 932 - h / 2, 900, h, b['id']])
     out += load('dyncam_targets_manual.json', [])
     json.dump(out, open('dyncam_targets.json', 'w'), indent=0); print(len(out), 'targets -> dyncam_targets.json')
 
@@ -240,6 +246,47 @@ def draft():
     print('Now edit it: CARD for reactions to a result, FULL for the hook promise / opinions / CTA / outro, then `check`.')
 
 
+# ---------------------------------------------------------------- tidy (after draft, before the hand edit)
+def tidy(pad=24):
+    """The corner rule the user approved on CodeDen / Context7 / Nod: a SMALL window stays top-right unless a target is
+    actually under the top-right box during that stretch, or a hint beat forces the corner ("dyncam": "small" +
+    "dyncam_corner"). Then drop keys that change nothing, and move a key whose move would straddle a webcam jump cut onto
+    that cut. The draft is kept as dyncam_plan.draft.json."""
+    import shutil, bisect
+    P = load('dyncam_plan.json')
+    if not os.path.exists('dyncam_plan.draft.json'): shutil.copy('dyncam_plan.json', 'dyncam_plan.draft.json')
+    T = load('dyncam_targets.json', []); T = T['targets'] if isinstance(T, dict) else T
+    B, sz = boxes(), CFG['small']
+    forced = [(b['t0'], b['t1'], b['dyncam_corner']) for b in BEATS if b.get('kind') == 'hint' and b.get('dyncam') == 'small' and b.get('dyncam_corner')]
+    def under(corner, t0, t1):
+        x0, y0 = B[corner]; x0 -= pad; y0 -= pad; x1 = x0 + sz + 2 * pad; y1 = y0 + sz + 2 * pad
+        return [tg for tg in T if not (tg[1] <= t0 or tg[0] >= t1) and tg[2] < x1 and tg[2] + tg[4] > x0 and tg[3] < y1 and tg[3] + tg[5] > y0]
+    keys = sorted(P['keys'], key=lambda k: k['t']); ends = [k['t'] for k in keys[1:]] + [DUR]; changed = 0
+    for k, t1 in zip(keys, ends):
+        if k['to'] != 'SMALL' or k.get('corner', 'tr') == 'tr': continue
+        f = [c for a, b, c in forced if a < t1 and b > k['t']]
+        if f: k['corner'] = f[0]; continue
+        if not under('tr', k['t'], t1):
+            k['why'] = (k.get('why', '') + f" | tidy: {k['corner']} -> tr (no target under top-right {k['t']:.2f}-{t1:.2f})").strip(' |')
+            k['corner'] = 'tr'; changed += 1
+    out, prev = [], dict(P['start'], content=P['start'].get('content', 'stem'))
+    for k in keys:                                              # keys that change nothing
+        st = dict(to=k['to'], corner=k.get('corner', prev.get('corner', 'tr')) if k['to'] == 'SMALL' else None, content=k.get('content', prev.get('content', 'stem')))
+        pv = dict(to=prev['to'], corner=prev.get('corner') if prev['to'] == 'SMALL' else None, content=prev.get('content', 'stem'))
+        if st == pv: continue
+        out.append(k); prev = dict(to=k['to'], corner=st['corner'] or prev.get('corner', 'tr'), content=st['content'])
+    cuts_s = [it['rec0'] / FPS for it in PROG['items'][1:]]; moved = 0
+    for k in out:                                               # a move never straddles a webcam jump cut
+        d = k.get('dur', 0)
+        if not d: continue
+        j = bisect.bisect_right(cuts_s, k['t'] + 1e-6)
+        if j < len(cuts_s) and cuts_s[j] < k['t'] + d:
+            k['why'] = (k.get('why', '') + f" | tidy: moved {k['t']:.2f} -> {cuts_s[j]:.2f} (a webcam cut inside the move)").strip(' |')
+            k['t'] = round(cuts_s[j] * FPS) / FPS; moved += 1
+    P['keys'] = out; json.dump(P, open('dyncam_plan.json', 'w'), indent=1)
+    print(f'{changed} corners back to tr | {len(keys) - len(out)} no-op keys dropped | {moved} keys moved onto a cut | {len(out)} keys')
+
+
 # ---------------------------------------------------------------- the checker
 def check():
     P = load('dyncam_plan.json'); keys = sorted(P['keys'], key=lambda k: k['t'])
@@ -284,4 +331,4 @@ if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
     if not CFG: sys.exit('dyncam_cfg.json first: python scripts/dyncam.py cfg')
     if cmd in ('busy', 'targets', 'draft') and not TRACKS: sys.exit(f'{DELIVER}/tracks.json missing: run rs_content.py in Resolve first')
-    {'busy': busy, 'targets': targets, 'draft': draft, 'check': check}.get(cmd, lambda: sys.exit(__doc__))()
+    {'busy': busy, 'targets': targets, 'draft': draft, 'tidy': tidy, 'check': check}.get(cmd, lambda: sys.exit(__doc__))()

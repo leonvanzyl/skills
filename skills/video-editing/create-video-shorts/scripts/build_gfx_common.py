@@ -1,9 +1,9 @@
 """Generate one HyperFrames composition per graphic run (split / full-visual) from compact configs.
 Each page = shared engine.js + a CFG object. Times are run-relative seconds; W(...) looks up a word start."""
-import json, os, re
+import json, os, re, subprocess
 import os as _os
 _os.chdir(_os.path.dirname(_os.path.abspath(__file__))+'/..')
-C = json.load(open('cut.json', encoding='utf-8'))
+C = json.load(open(os.environ.get('GFX_CUT', 'cut.json'), encoding='utf-8'))   # GFX_CUT: another cut (e.g. examples/3d/demo_cut.json)
 import glob as _glob
 D = {}   # asset_dims.json plus one asset_dims_<tag>.json per graphics subagent (so parallel asset preps never race)
 for _f in sorted(_glob.glob('gfx/asset_dims*.json')): D.update(json.load(open(_f, encoding='utf-8')))
@@ -90,6 +90,7 @@ def still(rid, cfg, marks, pad=0.05):
         if m.get('kind') == 'glide': continue
         busy.append((m['t'], m['t'] + (m.get('out', 0.45) + m.get('in', 0.6) if m.get('kind') == 'whip' else m['dur'])))
     busy += [(h['t'], h['t'] + 0.5) for h in cfg.get('heroes', []) if h['t'] > 0]
+    busy += [tuple(b) for b in cfg.get('busy3d', [])]        # 3D camera moves and landings (the engine can't see them)
     busy += [(r['t'], r['t'] + r.get('dur', 0.5)) for r in cfg.get('reveals', [])]
     for c in cfg.get('cards', []):
         busy += [(k['t'], k['t'] + k.get('dur', 0.55)) for k in c.get('inner') or []]
@@ -116,6 +117,23 @@ def still(rid, cfg, marks, pad=0.05):
             else: print(f'{rid}: thumb {m} is all movement; dropped')
     return out
 
+def grid_clip(src):
+    """a <video> clip put on the full render's capture grid (graphics.md "Timing on the output grid", measured): a 60 fps clip
+    as it is shows source frame n-1 in one of output frame n's three blended captures, a 1/3 double image on every change.
+    Resampled to 60, then 240 fps and ADVANCED 1/240 s, output frame n is exactly source frame n. Cached as <name>.g240.mp4
+    next to the clip (rebuilt when the clip is newer); GFX_CLIP_GRID=0 turns it off."""
+    if os.environ.get('GFX_CLIP_GRID') == '0' or src.endswith('.g240.mp4') or not src.endswith('.mp4'): return src
+    p = os.path.join(OUT, src)
+    if not os.path.exists(p): return src
+    q = p[:-4] + '.g240.mp4'
+    if not os.path.exists(q) or os.path.getmtime(q) < os.path.getmtime(p):
+        tmp = f'{q}.{os.getpid()}.mp4'
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', p, '-vf', 'fps=60,fps=240,trim=start_frame=1,setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=4',
+                        '-an', '-c:v', 'libx264', '-crf', '10', '-preset', 'fast', '-g', '48', '-pix_fmt', 'yuv420p', tmp], check=True)
+        os.replace(tmp, q)
+    return src[:-4] + '.g240.mp4'
+
+
 def page(rid, cfg, extra_html='', extra_css='', videos=(), backdrop=None, extra_js=''):
     dur = cfg['dur']
     THUMBS[rid] = still(rid, cfg, cfg.pop('thumb', []))
@@ -128,11 +146,13 @@ def page(rid, cfg, extra_html='', extra_css='', videos=(), backdrop=None, extra_
         if c.get('inner') is not None or c.get('video'):
             filters.append(f'<filter id="mb-{c["id"]}" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur id="mbg-{c["id"]}" stdDeviation="0 0"/></filter>')
     for i, (cid, src, fw, fh) in enumerate(videos):
+        src = grid_clip(src)
         vid_html += f'<video id="v-{cid}" data-card="{cid}" class="clip fg" src="{src}" data-start="0" data-duration="{dur}" data-track-index="{2+i}" muted playsinline style="width:{fw}px;height:{fh}px"></video>\n'
     bd_html = ''
     if backdrop:
         kind, src, fw, fh = backdrop
         if kind == 'video':
+            src = grid_clip(src)
             bd_html = f'<video id="v-bd" data-backdrop="1" class="clip bd" src="{src}" data-start="0" data-duration="{dur}" data-track-index="1" muted playsinline style="width:{fw}px;height:{fh}px;opacity:0"></video>'
         else:
             bd_html = f'<img id="bd-img" class="bd" src="{src}" style="width:{fw}px;height:{fh}px;opacity:0">'
@@ -194,3 +214,51 @@ def tile_html(color='azure', glyph='code', size=140, tilt=-8, svg=None):
     return f'<div class="tile {color}" style="width:{size}px;height:{size}px;transform:rotate({tilt}deg)">{glyph_svg}</div>'
 
 
+# ---- 3D (references/3d-kit.md): the K3D kit in gfx/assets/k3d/, a scene module per agent under gfx/assets/
+IMPORTMAP = {"imports": {"three": "./assets/k3d/vendor/three.module.js", "three/addons/": "./assets/k3d/vendor/addons/"}}
+
+
+def k3d_html(scene, cfg, fn='run'):
+    """the 3D layer of a page, appended with page(extra_html=...): a buildReady hold registered SYNCHRONOUSLY in a classic
+    script (HyperFrames waits for it), window.K3D_CFG = cfg (the scene's own config; its mode defaults to the page's), the
+    import map, and the scene module `scene` (a path under gfx/, e.g. 'assets/a_scene.js'), whose fn(cfg) builds the stage
+    with k3d/portrait.js shortStage() and calls S.start()."""
+    return ('<script>window.__hf=window.__hf||{};window.__hf.buildReady=window.__hf.buildReady||{};'
+            'window.__hf.buildReady.k3d=new Promise(function(res,rej){window.__k3dResolve=res;window.__k3dReject=rej;});'
+            f'window.K3D_CFG={json.dumps(cfg)};</script>\n'
+            f'<script type="importmap">{json.dumps(IMPORTMAP)}</script>\n'
+            f'<script type="module">import {{ {fn} }} from "./{scene}"; {fn}(window.K3D_CFG).catch(function(e){{console.error("k3d", e && e.stack || e); '
+            'window.__k3dReject && window.__k3dReject(e);});</script>\n')
+
+
+def ov(html, mode='split'):
+    """a screen-space layer above the 3D canvas and the 2D world (z 4) for 2D cards pinned to 3D points (the scene places the
+    outer element with deskroom.pinner / portrait.mapToQuad; animate the INNER element with reveals). Masked like the world in a split."""
+    mask = ('-webkit-mask-image:linear-gradient(to bottom,#000 0,#000 900px,transparent 1060px);mask-image:linear-gradient(to bottom,#000 0,#000 900px,transparent 1060px);'
+            if mode == 'split' else '')
+    return f'<div id="kOv" style="position:absolute;left:0;top:0;width:1080px;height:1920px;z-index:4;pointer-events:none;{mask}">{html}</div>'
+
+
+def screen_frames(name, src, segs, crop, size=None, fps=30, q=2, force=False):
+    """real footage for a 3D screen (k3d/screen.js footageScreen): an exact JPG sequence (frame i shown at run time i / fps)
+    cut from `src` (a raw screen recording; never a webcam window, never a moment with private details). segs = [(src_t0,
+    src_t1, out_dur), ...] retimed pieces; crop = (x, y, w, h) source px (crop out sidebars, browser chrome, notifications).
+    -> gfx/assets/scr/<name>/ ; returns the footageScreen config {base, count, fps, w, h}"""
+    d = f'{OUT}/assets/scr/{name}'; meta = f'{d}/meta.json'
+    key = dict(src=src, segs=segs, crop=crop, size=size, fps=fps, q=q)
+    if not force and os.path.exists(meta) and json.load(open(meta, encoding='utf-8')).get('key') == key:
+        return json.load(open(meta, encoding='utf-8'))['cfg']
+    os.makedirs(d, exist_ok=True)
+    for f in os.listdir(d): os.remove(os.path.join(d, f))
+    x, y, w, h = crop; sw, sh = size or (w, h)
+    t0 = max(0, min(s[0] for s in segs) - 1)
+    fc = ';'.join(f'[0:v]trim=start={a - t0:.4f}:end={b - t0:.4f},setpts=(PTS-STARTPTS)*{dur / (b - a):.6f},crop={w}:{h}:{x}:{y},'
+                  f'scale={sw}:{sh}:flags=lanczos[s{i}]' for i, (a, b, dur) in enumerate(segs))
+    fc += ';' + ''.join(f'[s{i}]' for i in range(len(segs))) + f'concat=n={len(segs)}:v=1:a=0,fps={fps}[o]'
+    cnt = max(1, round(sum(s[2] for s in segs) * fps))
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{t0:.3f}', '-i', src, '-filter_complex', fc, '-map', '[o]', '-frames:v', str(cnt),
+                    '-q:v', str(q), '-start_number', '0', f'{d}/f_%05d.jpg'], check=True)
+    files = sorted(f for f in os.listdir(d) if f.endswith('.jpg'))
+    cfg = dict(base=f'assets/scr/{name}/', count=len(files), fps=fps, w=sw, h=sh)
+    json.dump(dict(key=key, cfg=cfg), open(meta, 'w', encoding='utf-8'))
+    return cfg

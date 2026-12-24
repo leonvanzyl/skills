@@ -40,7 +40,7 @@ def plan(nv, na):
     S = json.load(open('scenes.json')) if os.path.exists('scenes.json') else {'items': {}}
     vt = {r: nv + 1 + k for k, (r, _) in enumerate(ROLES_V)}
     A0 = json.load(open('audio_clips.json')) if os.path.exists('audio_clips.json') else {'clips': []}
-    roles_a = [(r, n) for r, n in ROLES_A if r != 'music' or any(c['track'] == 'music' for c in A0['clips'])]   # no PE Music without music
+    roles_a = [(r, n) for r, n in ROLES_A if r not in ('music', 'riser') or any(c['track'] == r for c in A0['clips'])]   # no PE Music without music
     at = {r: na + 1 + k for k, (r, _) in enumerate(roles_a)}
     clips, punches, missing = [], [], []
     for b in PL['beats']:
@@ -52,13 +52,19 @@ def plan(nv, na):
                 p = M.probe(it['file'])
                 punches.append(dict(beat=b['id'], item_index=v1, transform=punch_transform(it, face, b.get('zoom', 1.15), p['width'], p['height'])))
             continue
+        if b['kind'] in ('hint', 'behind'): continue         # gamma5: dynamic-camera hints, nothing to place; text_behind.py
+                                                             # clips go on the camera timeline (rs_layout.py), not here
         ext = '.mov' if b['kind'] in ('words', 'cta', 'censor') else '.mp4'
         role = 'censor' if b['kind'] == 'censor' else 'overlays' if ext == '.mov' else 'graphics'
         f = os.path.abspath(os.path.join(C.MEDIA, b['id'] + ext))
+        for tg in ('_v4', '_v3', '_v2'):                    # n8n-harness: the newest tagged render of an edited beat wins
+            ft = os.path.abspath(os.path.join(C.MEDIA, b['id'] + tg + ext))
+            if os.path.exists(ft): f = ft; break
         if not os.path.exists(f): missing.append(f"{b['id']}: {f} not rendered"); continue
         f0, f1 = M.frames_of(b['t0'], b['t1'])
+        mi = int(round(b.get('media_in', 0) * fps))          # a head trim: the beat starts this far into its render (a recut took its first words)
         clips.append(dict(beat=b['id'], role=role, file=f, media_type=1,
-                          track_index=vt[role], record_frame=f0, start_frame=0, end_frame=f1 - f0))
+                          track_index=vt[role], record_frame=f0, start_frame=mi, end_frame=mi + f1 - f0))
     A = json.load(open('audio_clips.json')) if os.path.exists('audio_clips.json') else {'clips': []}
     ends = {l: 0 for l in SFX_LANES}                   # greedy: each SFX on the first lane where it does not overlap
     for c in sorted([c for c in A['clips'] if c['track'] == 'sfx'], key=lambda c: c['record_frame']):
@@ -66,6 +72,11 @@ def plan(nv, na):
         if lane is None: print(f"  dropping an SFX at frame {c['record_frame']} ({c.get('src')}): all {len(SFX_LANES)} lanes busy"); c['track'] = 'drop'; continue
         c['track'] = lane; ends[lane] = c['record_frame'] + c['end_frame'] - c['start_frame']
     A['clips'] = [c for c in A['clips'] if c['track'] != 'drop']
+    beats = {b['id']: b for b in PL['beats']}             # every sound inside its beat: a recut that moves a beat but not its
+    for c in A['clips']:                                  # sounds leaves pops with nothing on screen (crash course, review 2)
+        b = beats.get(c.get('src')); t = c['record_frame'] / fps
+        if b and not (b['t0'] - 0.6 <= t <= b['t1'] + 0.3):
+            missing.append(f"SFX of {b['id']} at {t:.2f}s is outside its beat {b['t0']:.2f}-{b['t1']:.2f}s - re-run audio.py (stale events/?)")
     for c in A['clips']:
         clips.append(dict(beat=c.get('src', c['track']), role=c['track'], file=c['file'], media_type=2, track_index=at[c['track']],
                           record_frame=c['record_frame'], start_frame=c['start_frame'], end_frame=c['end_frame']))

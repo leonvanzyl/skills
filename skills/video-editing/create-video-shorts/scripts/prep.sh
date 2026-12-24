@@ -24,6 +24,7 @@ for sk in sys.argv[1:]:
 print(' '.join(out))
 EOF
 )
+"$PY" -c "import json,sys; sys.exit(0 if (json.load(open('project.json')).get('split') or {}).get('style','plain')=='plain' else 1)" && { since "plain webcam split: no matte"; SPLITS=""; }
 if [ -n "$SPLITS" ]; then
   since "matting split runs: $SPLITS"
   # Robust Video Matting first (hair strands, no guitar/lamp grabbed with the head); u2net (matte_gpu.py) as the fallback
@@ -56,4 +57,4 @@ EOF
     since "$sk: no split graphic rendered yet; run the split check later: compose.py $sk --runs <i> --preview <t>"
   fi
 done
-since "prep done. LOOK at chk/<sk>_splits.png: whole face (hair to chin) inside the card, hair ~95 px above its edge"
+since "prep done. LOOK at chk/<sk>_splits.png: the whole face, hair to chin, inside the plain webcam panel; nothing of him over the graphic"

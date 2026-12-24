@@ -14,6 +14,11 @@ Resolve first, so each timeline clip is usually one attempt at a phrase.
 3. Rhythm - no stutters, no dead restarts, no "okay"/lipsmack clips between thoughts.
 4. Continuity - screen state and chronology stay believable.
 
+## Build-along stretches: cut them tighter (retention data)
+The audience retention of a published tutorial showed setup and build-along chapters only matching average videos, while
+workflow/strategy chapters held viewers far better (editing-spec section 2; references/retention-log.md row B). Cut repeated
+steps, waits and narration that restates the screen harder there; keep each step's result and its "why".
+
 ## Choosing takes
 - **Default to the last complete take.** Speakers keep retrying until they're happy; the last full version is
   usually the one they meant. The cold open in the Jev video had ~12 attempts at "Jev from TypeSafe AI is..." -
@@ -21,8 +26,25 @@ Resolve first, so each timeline clip is usually one attempt at a phrase.
 - Pick an earlier take only when the last one has a flaw the earlier doesn't (a stumble, a cut-off word, weaker
   wording), e.g. "For this demo, let's add a new facial expression" (67) over "For this demo, I'm thinking,
   let's add..." (68).
+- **Ends must land.** A cut inside a sentence's falling intonation sounds abrupt even when verify passes: prefer a take
+  that ENDS on the clause, keep the complete explanation over a shortened clause, and keep the setup sentence a following
+  "But..." / "So..." leans on. Finish a clause he left hanging with another take of the same idea; cut a one-take line
+  that trails off. Before dropping a thought, search EVERY take (and the raw recording around it) for one complete
+  version: Leon noticed a line dropped because every take in the cut trailed off.
+- **Spot the bad take:** when two consecutive kept clips open with the same words ("And there you go" / "And there we
+  go"), or a near-duplicate line sits right before a better retake, the first is the bad take. For a double take of one
+  idea across two clips, cut only the repeated clause and keep what each adds.
+- **A garbled transcript is not a flawed take.** If the last take transcribes as nonsense ("Then he's run his model
+  again with her buyer's flag") or as a run of hotwords ("So Oll's Qwen Qwen 4 Smol Coder ChatGPT Claude..."), the
+  recogniser failed, not the speaker. Re-transcribe that phrase with faster-whisper large-v3 (`~/.venvs/whisper`; CPU
+  int8 if cuBLAS is missing) before falling back to an earlier take. Twice on the Ollama + Qwen 4 guide (09:37, 19:27),
+  the clean last take was dropped this way, and Leon heard "a bad take" both times. Write the corrected words into
+  fc/segments.json so the captions match.
+- **Mouth clicks and lip smacks at a piece start** (Ollama guide 07:39): find them as >3 kHz energy spikes 30-50 dB over
+  the local median in the gap before the first word. Start the piece after the click, and give the same frames to the
+  previous piece's quiet tail (both < -90 dB), so the edit stays length-neutral.
 - When a section was recorded twice in full (the credits explanation: 310-312 vs 315/318/321), keep one whole
-  version rather than mixing - mixing risks repeating information.
+  version (usually the later re-record) rather than mixing - mixing risks repeating information.
 - A take that trails off or ends in a cut-off word ("...I'll link to it in the descri-") gets trimmed to its
   last clean sentence boundary, or dropped.
 
@@ -38,7 +60,9 @@ Resolve first, so each timeline clip is usually one attempt at a phrase.
 - Cut-off fragments: `sk-`, `b-`, `l-`, `ag-` inside sentences when a clean cut exists (verify will tell you).
 - Off-script talk: "What am I doing?", "Wait, I've seen this", mumbling at -35 to -40 dB while reading the screen.
 - Duplicate information: if two kept clips say the same thing (e.g. "you get a confidence score back" twice),
-  keep the better one.
+  keep the better one. In an explainer, also trim what is re-explained or shown in more detail later in the demo
+  (Leon: "retention is key"), and an on-camera setup he covers in another video.
+- A short confirmation line between two edits ("Now we have our vision file") - it reads choppy.
 
 ## Keep
 - Natural repetition used for rhythm or clarity: "a score from zero to one, one meaning 100%",
@@ -47,6 +71,9 @@ Resolve first, so each timeline clip is usually one attempt at a phrase.
   makes the speaker sound robotic and costs micro-cuts. Only cut them when they're part of a stumble.
 - Section transitions like "All right, so" / "Right," - keep one, drop the repeats.
 - The pauses the user's own silence cut left in. Don't tighten every breath; the foundation cut is for content.
+  Except: the hook and intro (every pause >= 0.25 s down to ~0.14 s, and drop lines the hook already said - "low
+  energy... repeating myself... a second of breathing"), dead waits in a demo (an agent's 2.9 s thinking pause -> ~0.8 s),
+  and ~0.3 s of room tone before every body chapter, or the next chapter "slams in".
 - Dictation to a coding agent read aloud in fragments ("please add... these labels to the GitHub repo... Claude
   running Fable... Codex running... Astra") - it matches what's typed on screen.
 
@@ -54,25 +81,34 @@ Resolve first, so each timeline clip is usually one attempt at a phrase.
 - Allowed when both halves are clean and the grammar joins naturally:
   "If you want to follow along, you can" (54) + "download the source files from my free community." (57).
 - Best join points: a pause, or just before a hard consonant ("you can | download"). Words that run together with
-  no pause ("follow along you can") can't be split cleanly - move the join to the next consonant instead.
+  no pause ("follow along you can") can't be split cleanly - move the join to the next consonant instead, or find
+  another take: the raw recording around the used one often holds a retake that ends cleanly.
 - Every splice gets a "Listen: spliced takes" marker so the user can check it.
 
 ## Order and continuity
 - Keep chronological order. In screen recordings the screen changes between takes, so pulling a take from much
   earlier or later can show the wrong screen. Choose among takes that sit next to each other.
 - Don't reorder sections to "improve" the story - the foundation cut follows the recording.
+- A cut can leave the wrong screen under a line ("click on that connect button" over the already-connected page): fix
+  it length-neutrally with the right moment of the same take (a `fix` beat). When cutting an excursion, also cut the
+  lines still playing over its screen.
+- After a fact-check cut, re-read its neighbours: cutting the Pro plan's line made the free tier sound like it
+  included paid extras, so that line went too.
 
 ## Micro-cuts inside continuous speech
 - Removing a 0.1-0.3 s stumble in the middle of fluent speech ("like the sk- current state", "you a l- little bit")
   is worth doing, but it's the riskiest kind of edit. It needs a verified or probed cut point, and gets a
   "Listen: micro-cut" marker.
 - If no clean point exists after probing, leave the stumble in - a tiny natural stumble is better than a clipped word.
+- A burst of high-frequency energy right after a word may be its own final consonant or a smack: probe before
+  trimming, never guess.
 
 ## Things that are NOT problems
 - Hotword leakage: on short or quiet clips the model can output the hotword list itself
   ("Sonnet Opus Fable Claude Code Anthropic"). Treat such a clip as noise/unknown, never as content.
 - Transcript misspellings of names (Jev -> "JF", "Jeff", "JEV", "J four") - the audio is fine.
 - Hotword over-corrections ("Skool" for "Cool") - cutting decisions don't depend on spelling.
+- A repeated product name ("Claude Claude") may be "Claude Code" mistranscribed: probe before cutting it as a stutter.
 
 ## Worked example: the Jev video, first 90 seconds
 
@@ -99,6 +135,8 @@ Resolve first, so each timeline clip is usually one attempt at a phrase.
 ## Pace benchmark
 First project: 45% of the silence-cut timeline removed (31:04 -> 17:10), ~214 kept ranges from 509 clips,
 ~57 cuts inside clips. A result far from that isn't wrong, but check whether you're under- or over-cutting.
+**Length floor:** a video runs 8:00 or more (Leon wants 8-9 min at least, for mid-roll ads). Check the length right
+after the foundation cut; if it's short, first restore complete lines that were cut as near-duplicates.
 
 ## User feedback log
 Add the user's reactions to each edit here so the rules keep improving.

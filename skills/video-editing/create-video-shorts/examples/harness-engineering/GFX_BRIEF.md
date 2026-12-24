@@ -13,7 +13,7 @@ Work autonomously; make every judgement call yourself and report it.
 - Python: `../.venv/Scripts/python.exe` (`$PY`). Bash is Git Bash on Windows: write longer code with a file tool, not heredocs
   (a `\n` inside a heredoc string becomes a real newline).
 - Skill references (READ FIRST, all of them): `C:\Users\leon\.claude\skills\create-video-shorts\references\graphics.md` (start with
-  "Theme"), `...\references\editing-spec.md` sections 4-6, `...\references\lessons.md` (HyperFrames + finished-edit + brand sections),
+  "Theme"), `...\references\editing-spec.md` sections 4-6, `...\references\3d-kit.md` for any 3D,
   `...\examples\gfx_s1.py`, `...\examples\prep_assets.py`, and `scripts/build_gfx_common.py` + `gfx/engine.js` here.
 - THE QUALITY BAR, read it: the long-form edit's graphics code, `C:\Users\leon\.claude\skills\davinci-resolve-pro-edit\examples\harness-engineering\README.md`
   and its `gfx_a.py` / `gfx_b.py` (16:9; same engine and theme, re-lay the patterns out for 9:16). Their helpers (tiles,

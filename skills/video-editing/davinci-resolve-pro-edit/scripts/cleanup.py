@@ -11,7 +11,8 @@ What goes:
   - every work dir of this project: each W under the work root whose project.json names this media dir (the clean
     cut's and any "__Recut" one) - caches, transcripts, graphics frames, previews, level checks, stems;
   - everything inside M (pro-edit-media): the renders the Pro Edit timeline links to, review/, _deliver/ and final/ -
-    the uploaded file too. Kept: report.md, PUBLISH.md and captions.srt (a few KB; --all removes them as well).
+    the uploaded file too. Kept: report.md, PUBLISH.md, captions.srt and retention_kit/ (the work dir's program /
+    plan / camera plan / transcript, ~1 MB, for the post-upload retention review; --all removes them as well).
 What never goes: the source recordings and anything else outside W and M, the user's Resolve project and timelines
 (after the cleanup the Pro Edit timeline's added clips show as media offline - say so before asking), and the shared
 caches (the venvs, ~/.cache/pro-edit-models, the skill's SFX library, HyperFrames).
@@ -22,7 +23,9 @@ import sys, os, json, shutil, argparse, stat
 ap = argparse.ArgumentParser()
 ap.add_argument('media'); ap.add_argument('--delete', action='store_true'); ap.add_argument('--all', action='store_true')
 a = ap.parse_args()
-KEEP = set() if a.all else {'report.md', 'PUBLISH.md', 'captions.srt'}
+KEEP = set() if a.all else {'report.md', 'PUBLISH.md', 'captions.srt', 'retention_kit'}
+KIT = ('program.json', 'edit_plan.json', 'dyncam_plan.json', 'transcript.txt', 'project.json')   # the post-upload retention
+# review (references/retention-review.md) runs a week after upload, usually after this cleanup: keep what it reads
 
 
 def norm(p): return os.path.normcase(os.path.realpath(os.path.abspath(p)))
@@ -63,12 +66,22 @@ if not works: sys.exit(f'refusing: no work dir under {roots} names {M} as its me
 if any(norm(os.getcwd()).startswith(norm(w)) for w in works): sys.exit('refusing: run it with a cwd outside the work dirs')
 
 targets = [(w, size(w)) for w in works]
-targets += [(os.path.join(M, n), size(os.path.join(M, n))) for n in sorted(os.listdir(M)) if n not in KEEP]
+# other skills' output that lives in M is not ours to delete: final/shorts (create-video-shorts, CodeDen 2026-11-17: a
+# 39 GB shorts project made from the v3 file) - final/ is emptied item by item, its foreign subfolders kept
+FOREIGN = {'shorts'}
+for n in sorted(os.listdir(M)):
+    if n in KEEP: continue
+    q = os.path.join(M, n)
+    if n == 'final' and os.path.isdir(q) and any(x in FOREIGN for x in os.listdir(q)):
+        targets += [(os.path.join(q, x), size(os.path.join(q, x))) for x in sorted(os.listdir(q)) if x not in FOREIGN]
+    else: targets.append((q, size(q)))
 total = sum(s for _, s in targets)
 print(('DELETING' if a.delete else 'DRY RUN - would delete') + f' {gb(total)}:')
 for p, s in sorted(targets, key=lambda t: -t[1])[:25]: print(f'  {gb(s):>9}  {p}')
 if len(targets) > 25: print(f'  ... and {len(targets) - 25} more items in {M}')
-print('keeping in M:', ', '.join(sorted(n for n in os.listdir(M) if n in KEEP)) or 'nothing')
+print('keeping in M:', ', '.join(sorted(n for n in os.listdir(M) if n in KEEP)) or 'nothing',
+      '| not ours, kept:', [os.path.join('final', x) for x in sorted(os.listdir(os.path.join(M, 'final')))
+                            if x in FOREIGN] if os.path.isdir(os.path.join(M, 'final')) else [])
 if not a.delete:
     print('nothing deleted - rerun with --delete once the user has confirmed the upload'); sys.exit(0)
 
@@ -79,6 +92,15 @@ def onerr(func, path, exc):                      # read-only files (Windows) - m
 
 
 failed = []
+if not a.all:                                   # copy the retention kit out of the work dirs before they go
+    for w in works:
+        dst = os.path.join(M, 'retention_kit', os.path.basename(w)); os.makedirs(dst, exist_ok=True)
+        for f in KIT:
+            if os.path.exists(os.path.join(w, f)): shutil.copy2(os.path.join(w, f), dst)
+        for d in sorted(os.listdir(w)):                       # earlier retention reviews (retention_<date>/: md, png, json, csv)
+            if d.startswith('retention_') and os.path.isdir(os.path.join(w, d)):
+                shutil.copytree(os.path.join(w, d), os.path.join(dst, d), dirs_exist_ok=True)
+        print('retention kit ->', dst, sorted(os.listdir(dst)))
 for p, _ in targets:
     try:
         if os.path.islink(p) or os.path.isfile(p): os.remove(p)

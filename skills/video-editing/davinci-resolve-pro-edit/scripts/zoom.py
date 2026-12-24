@@ -16,6 +16,11 @@ Mark types (in the brand accent, config.MARK = azure): box (outline with a soft 
 (marker-pen sweep; an accent wash on dark UI, a blue multiply tint on light pages), spot (dims everything else),
 underline (a sweeping accent bar under the rect).
 Frames that move get a 4-sample 270-degree shutter (motion blur); frames at rest are sharp.
+Moving targets: mark_tracks.json (written by scripts/mark_track.py) is merged into each beat's marks by index at load:
+  {"z11": {"2": {"track": [[t, dx, dy], ...], "rect": [...], "t_out": x, "of": {"t0": .., "t": .., "rect": [..]}}}}
+  rect / t_out override the plan's; track (beat-relative s, source px) shifts the rect as its target scrolls, linearly
+  interpolated, held before the first and after the last key. "of" names the plan mark it was measured on: if the plan's
+  mark no longer matches, the entry is skipped with a WARN (re-run mark_track.py).
 
 usage: python scripts/zoom.py z01 [z02 ...] [--preview 1.0,3.5] [--x264] [--tag v2] [--jobs N]   -> media/<id>[_v2].mp4 (or preview/<id>_<t>.png)
        (NVENC is used when available; --x264 forces the software encoder; several beats render at once, one process
@@ -26,6 +31,35 @@ sys.path.insert(0, 'scripts'); import config as C, media as M
 TAG = ('_' + sys.argv[sys.argv.index('--tag') + 1]) if '--tag' in sys.argv else ''   # edits: a new file, then replace_clip
 
 SUB = 4                     # motion-blur samples across a 270-degree shutter
+TRACKS = 'mark_tracks.json'
+
+
+def with_tracks(b):
+    """the beat with mark_tracks.json merged into its marks by index (a copy; the plan itself is not touched)"""
+    if not os.path.exists(TRACKS): return b
+    T = json.load(open(TRACKS, encoding='utf-8')).get(b['id'])
+    if not T: return b
+    b = dict(b); marks = [dict(m) for m in b.get('marks', [])]
+    for k, fx in T.items():
+        i = int(k)
+        if i >= len(marks):
+            print(f'WARN {b["id"]}: {TRACKS} has mark {i}, the plan has {len(marks)} marks - skipped'); continue
+        of = fx.get('of')
+        if of and ([round(v) for v in of['rect']] != [round(v) for v in marks[i]['rect']] or abs(of['t'] - marks[i]['t']) > 0.05
+                   or abs(of.get('t0', b['t0']) - b['t0']) > 0.011):
+            print(f'WARN {b["id"]} mark {i}: {TRACKS} was measured on a different mark/beat (re-run mark_track.py) - skipped'); continue
+        for key in ('rect', 't_out', 'track'):
+            if key in fx: marks[i][key] = fx[key]
+    b['marks'] = marks
+    return b
+
+
+def mark_rect(mk, t):
+    """the mark's rect at beat time t: the plan's (or overridden) rect plus its track offset"""
+    tr = mk.get('track')
+    if not tr: return mk['rect']
+    x, y, w, h = mk['rect']; ts = [p[0] for p in tr]
+    return [x + float(np.interp(t, ts, [p[1] for p in tr])), y + float(np.interp(t, ts, [p[2] for p in tr])), w, h]
 
 
 def cam_state(b, t, W, H, kfit):
@@ -90,10 +124,10 @@ class Painter:
             t0, t1 = mk['t'], mk.get('t_out', 1e9)
             if t < t0 or t > t1 + 0.3: continue
             pin = min(1.0, (t - t0) / mk.get('dur', 0.45)); pout = 1 - min(1.0, max(0.0, (t - t1) / 0.25))
-            typ = mk.get('type', 'box')
+            typ = mk.get('type', 'box'); rect = mark_rect(mk, t)
             if typ == 'spot':
                 a = 0.45 * M.ease('power2.out')(pin) * pout
-                x0, y0, x1, y1 = self.region(mk['rect'], 10 * px, W, H)
+                x0, y0, x1, y1 = self.region(rect, 10 * px, W, H)
                 mask = np.zeros((H, W), np.float32)
                 mask[y0:y1, x0:x1] = rrect_mask(y1 - y0, x1 - x0, int(14 * px))
                 mask = cv2.GaussianBlur(mask, (0, 0), 10 * px)
@@ -103,7 +137,7 @@ class Painter:
                 for c in (1, 2): P[c][:] = np.clip(128 + (P[c].astype(np.float32) - 128) * fu + 0.5, 0, 255).astype(np.uint8)
                 continue
             pad = 8 * px if typ in ('box', 'band') else 0
-            x0, y0, x1, y1 = self.region(mk['rect'], pad, W, H); rh, rw = y1 - y0, x1 - x0
+            x0, y0, x1, y1 = self.region(rect, pad, W, H); rh, rw = y1 - y0, x1 - x0
             if rh < 2 or rw < 2: continue
             if typ == 'band':
                 sweep = M.ease('power3.out')(pin)
@@ -191,7 +225,7 @@ def render(bid, preview=None, nvenc=None):
         if not any(x['kind'] == 'censor' for x in M.plan()['beats']): censor = None
     except ImportError:
         censor = None
-    b = M.beat(bid)
+    b = with_tracks(M.beat(bid))
     f0, f1 = M.frames_of(b['t0'], b['t1'])
     seq = M.source_map(f0, f1)
     kinds = scene_kinds(seq)

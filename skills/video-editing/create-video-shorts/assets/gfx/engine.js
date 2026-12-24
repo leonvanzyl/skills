@@ -268,9 +268,12 @@
         }
       }
     }
+    // typed characters and the caret blink STEP: read the output-frame clock (60 fps, switching 8.3 ms past each frame,
+    // where render_full.sh drops a capture), or a new character lands inside a 3-capture blend as a double image
+    const tq = Math.floor(t * 60 + 0.5 + 1e-6) / 60;
     for (const ty of typings) {
-      const n = clamp(Math.floor((t - ty.t0) * (ty.cps || 22)), 0, ty.text.length);
-      const blinkOn = (t < ty.t0) || n < ty.text.length || Math.floor((t - ty.t0) * 2.2) % 2 === 0;
+      const n = clamp(Math.floor((tq - ty.t0) * (ty.cps || 22) + 1e-6), 0, ty.text.length);
+      const blinkOn = (tq < ty.t0) || n < ty.text.length || Math.floor((tq - ty.t0) * 2.2) % 2 === 0;
       ty.el.innerHTML = escapeHtml(ty.text.slice(0, n)) + (ty.caret === false ? '' : `<span class="caret" style="opacity:${blinkOn ? 1 : 0}"></span>`);
     }
     for (const r of reveals) {

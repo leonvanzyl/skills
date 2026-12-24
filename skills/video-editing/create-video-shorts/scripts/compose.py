@@ -85,6 +85,15 @@ def build_chunks():
             if any([t['d'].lower() for t in toks[i:i + len(h)]] == h for h in HL) and since + 1 >= 2: break
             cur.append(nt); i += 1
         chunks.append(dict(toks=cur, hl=False)); since += 1
+    # a lone short word ("a", "is", "up") on screen for under 0.25 s flickers: it joins its neighbour in the same run
+    same = lambda a, b: run_at(a['toks'][0]['s'] + J_LEAD) is run_at(b['toks'][-1]['s'] + J_LEAD) and len(' '.join(t['d'] for t in a['toks'] + b['toks'])) <= 24
+    k = 0
+    while k < len(chunks):
+        c = chunks[k]; nx = chunks[k + 1] if k + 1 < len(chunks) else None; pv = chunks[k - 1] if k else None
+        if len(c['toks']) == 1 and not c['hl'] and nx and nx['toks'][0]['s'] - c['toks'][0]['s'] < 0.25:
+            if not c['toks'][0]['p'] and not nx['hl'] and same(c, nx): nx['toks'] = c['toks'] + nx['toks']; del chunks[k]; continue
+            if pv and not pv['hl'] and not pv['toks'][-1]['p'] and same(pv, c): pv['toks'] = pv['toks'] + c['toks']; del chunks[k]; continue
+        k += 1
     for k, c in enumerate(chunks):
         c['text'] = ' '.join(t['d'] for t in c['toks'])
         c['t0'] = max(1 / FPS, c['toks'][0]['s'])
@@ -261,6 +270,30 @@ def pip_fullcam(fr):
     big = cv2.resize(fr, (w, Hc), interpolation=cv2.INTER_LANCZOS4)
     x0 = (w - Wc) // 2
     return unsharp(big[:, x0:x0 + Wc])
+
+def plain_split():
+    """The split's camera (Leon, 2026-12-22: no head cut-out over the content, "just use my webcam"): the untouched webcam picture in
+    a straight panel under the graphic. project.json "split": {"style": "plain", "y": 1140, "crop": [x, y, w, h] in the camera clip};
+    without a crop it is framed from his measured eyes (gaze10.npy): 5 eye distances wide, eyes at 45 % of the panel. The old
+    head pop-out only runs with {"style": "popout"} (on request)."""
+    c = json.load(open('project.json', encoding='utf-8')) if os.path.exists('project.json') else {}
+    s = dict(style='plain', y=1140); s.update(c.get('split') or {})
+    if s['style'] != 'plain': return None
+    if 'crop' not in s and os.path.exists('gaze10.npy') and CAM:
+        g = np.load('gaze10.npy'); g = g[g[:, 1] > 0]; ed, ex, ey = (float(np.median(g[:, k])) for k in (5, 6, 7))
+        e = next((p for p in CAM.values() if p['layout'] == 'split'), None)
+        if e:
+            W_, H_ = e['size']; cm = c.get('camera', {}); x0, y0, sw, sh = cm.get('safe') if e['kind'] == 'pip' else [0, 0] + list(c.get('source_size', [W_, H_])); k = W_ / sw
+            cw = min(W_, 5 * ed * k, H_ * Wc / (Hc - s['y'])); ch = cw * (Hc - s['y']) / Wc
+            s['crop'] = [int(min(max(0, (ex - x0) * k - cw / 2), W_ - cw)), int(min(max(0, (ey - y0) * k - 0.45 * ch), H_ - ch)), int(cw), int(ch)]
+    return s if 'crop' in s else None
+PLAIN = plain_split()
+def split_plain(bg, fr):
+    """the graphic above, the untouched webcam picture below: a straight crop, no matte, nothing over the graphic"""
+    y0 = int(PLAIN['y']); x, y, w, h = [int(v) for v in PLAIN['crop']]
+    cam = cv2.resize(fr[y:y + h, x:x + w], (Wc, Hc - y0), interpolation=cv2.INTER_AREA if w > Wc else cv2.INTER_LANCZOS4)
+    out = bg.astype(np.float32); out[y0:] = cam
+    return out
 
 SIDE_W = None
 def matte_kind(i):
@@ -595,7 +628,7 @@ if '--events-only' in sys.argv:
     print(f'{sk}: {len(chunks)} caption chunks -> {sk}/captions.json; {len(extra)} CTA events -> {sk}/events_extra.json'); sys.exit(0)
 
 yf = {}
-if any(p['layout'] == 'split' for p in CAM.values()) and not CONCAT:
+if any(p['layout'] == 'split' for p in CAM.values()) and not CONCAT and not PLAIN:
     GEO = split_geometry(); SCALE_SPLIT = GEO['scale']
     for ri, pr in GEO['per_run'].items():
         yf[int(ri)] = pr['yf']
@@ -623,6 +656,7 @@ def frames():
                     yield n, r, (fr if cam.get('kind', cam.get('cam')) in ('slice', 'cam4k') else pip_fullcam(fr)).astype(np.float32)
                 else:
                     bg = next(reader(gfx, start=k, count=1)); fr = next(reader(cam['file'], 'rgb24', 3, start=k, count=1))
+                    if PLAIN: yield n, r, split_plain(bg, fr); continue
                     ma = next(reader(f'{sk}/cam/r{r["i"]}_matte.mov', 'rgba', 4, tuple(cam.get('size', [680, 924])), start=k, count=1))
                     yield n, r, split_frame(bg, fr, ma[..., 3], yf[r['i']], matte_kind(r['i']) == 'rvm')
             continue
@@ -638,6 +672,10 @@ def frames():
                 yield n, r, (((fr if p.get('kind', p.get('cam')) in ('slice', 'cam4k') else pip_fullcam(fr)).astype(np.float32)) if need(n) else None)
         else:
             g = reader(f'gfx/out60/{sk}_r{r["i"]}.mp4'); c = reader(CAM[str(r['i'])]['file'], 'rgb24', 3)
+            if PLAIN:
+                for n in range(n0, n1):
+                    bg, fr = next(g), next(c); yield n, r, (split_plain(bg, fr) if need(n) else None)
+                continue
             m = reader(f'{sk}/cam/r{r["i"]}_matte.mov', 'rgba', 4, tuple(CAM[str(r['i'])].get('size', [680, 924])))
             rvm = matte_kind(r['i']) == 'rvm'
             for n in range(n0, n1):
@@ -664,10 +702,10 @@ def seg_inputs(r):
     i = r['i']; files = []
     if r['layout'] in ('fv', 'split'): files.append(f'gfx/out60/{sk}_r{i}.mp4')
     if r['layout'] in ('fc', 'split'): files.append(CAM[str(i)]['file'])
-    if r['layout'] == 'split': files += [f'{sk}/cam/r{i}_matte.mov', f'{sk}/cam/split_geom.json']
+    if r['layout'] == 'split' and not PLAIN: files += [f'{sk}/cam/r{i}_matte.mov', f'{sk}/cam/split_geom.json']
     fst = [(f, os.path.getsize(f), int(os.path.getmtime(f) * 1000)) if os.path.exists(f) else (f, None, None) for f in files]
     caps = [dict(text=c['text'], hl=c['hl'], t0=round(c['t0'], 4), t1=round(c['t1'], 4)) for c in chunks if c['t1'] > r['T0'] and c['t0'] < r['T1']]
-    key = dict(run=r, files=fst, caps=caps, matte=matte_kind(i) if r['layout'] == 'split' else None, cam=CAM[str(i)] if str(i) in CAM else None, scale=SCALE_SPLIT, yf=yf.get(i),
+    key = dict(run=r, files=fst, caps=caps, matte=(PLAIN or matte_kind(i)) if r['layout'] == 'split' else None, cam=CAM[str(i)] if str(i) in CAM else None, scale=SCALE_SPLIT, yf=yf.get(i),
                cta=spec if r is last else None, cover=title if i == 0 else None, code=CODE_HASH, venc=VENC)
     return json.dumps(key, sort_keys=True, default=str), [f for f, s, m in fst if s is None]
 

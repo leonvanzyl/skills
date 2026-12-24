@@ -119,7 +119,7 @@ def limit(y, ceil_db):
 
 
 def plan():
-    return json.load(open('edit_plan.json')) if os.path.exists('edit_plan.json') else {}
+    return json.load(open('edit_plan.json', encoding='utf-8')) if os.path.exists('edit_plan.json') else {}
 
 
 # ---------------------------------------------------------------- chain: is the voice processed on this timeline?

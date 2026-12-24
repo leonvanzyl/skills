@@ -1,7 +1,7 @@
 """Head pop-out mattes for split runs with Robust Video Matting (RVM, ResNet-50, ONNX on the GPU): a human matting model
 with recurrent state, so hair edges are fine and steady from frame to frame, and objects touching the head (a guitar on
 the wall behind it) stay background. It replaced u2net (matte_gpu.py), whose soft low-res blob grabbed the guitar behind
-the speaker's ear on and off (lessons.md). matte_gpu.py stays the fallback when the model is missing.
+the speaker's ear on and off (editing-spec section 4). matte_gpu.py stays the fallback when the model is missing.
 Model: rvm_resnet50_fp32.onnx (github.com/PeterL1n/RobustVideoMatting releases, ~100 MB), looked up in
 $PRO_EDIT_MODELS/rvm, then ~/.cache/pro-edit-models/rvm (setup.sh downloads it; shared with davinci-resolve-pro-edit).
 Same output as matte_gpu.py: <sk>/cam/r<i>_matte.mov (FFV1 bgra: rgb = the clip frame, alpha = the matte, same size and

@@ -53,6 +53,8 @@ class Library:
             self.cats.setdefault(e.get('category', os.path.basename(os.path.dirname(p))), []).append(
                 dict(path=p, peak=float(e.get('peak_time', 0.0) or 0.0), dur=float(e.get('duration', 0.0) or 0.0),
                      pick=bool(e.get('pick')), align=e.get('align', 'onset')))
+        # a heavy object landing: the low hit out of the stings (a UI pop under a falling weight sounds wrong)
+        if 'thud' not in self.cats: self.cats['thud'] = [dict(d, pick=True) for d in self.cats.get('sting', []) if os.path.basename(d['path']) == 'sub_hit.wav']
         for c, lst in self.cats.items():
             pref = self.prefer.get(c)
             if pref:                                    # preferred files first, the rest after
@@ -102,15 +104,15 @@ class Library:
 LONGFORM_TARGET = {'sting': -10, 'chime': -10, 'ding': -11, 'notification': -12, 'whoosh': -12, 'whoosh_soft': -11,
                    'pop': -12, 'highlight': -14, 'glitch': -14, 'click': -16, 'key': -16, 'tick': -16}
 SHORTS_TARGET = {'whoosh': -12, 'chime': -12, 'ding': -12, 'notification': -12, 'pop': -14, 'highlight': -14,
-                 'glitch': -14, 'sting': -16, 'click': -21, 'key': -27, 'tick': -27}   # the shorts' own levels, chimes evened out
+                 'glitch': -14, 'sting': -16, 'thud': -13, 'click': -21, 'key': -27, 'tick': -27}   # the shorts' own levels, chimes evened out
 # what a crowded moment keeps first (lower = more important)
-PRIORITY = {'riser': 0, 'sting': 0, 'chime': 1, 'whoosh': 2, 'whoosh_soft': 2, 'click': 3, 'key': 3, 'tick': 3,
+PRIORITY = {'riser': 0, 'sting': 0, 'chime': 1, 'whoosh': 2, 'whoosh_soft': 2, 'thud': 1, 'click': 3, 'key': 3, 'tick': 3,
             'notification': 3, 'ding': 4, 'glitch': 5, 'highlight': 5, 'pop': 6}
 FAMILY = {'chime': 'accent', 'ding': 'accent', 'sting': 'accent', 'whoosh_soft': 'whoosh', 'tick': 'key'}
 # long-form body (variant C): bells and scribbles only where they mean something, every animation still audible
 LONGFORM_RULES = dict(first_per_src=('ding', 'highlight'), pop_max=5, pop_gap=0.6,
                       family_gap={'accent': 15.0, 'highlight': 4.0}, min_sep=0.35, density=(7, 15.0))
-# shorts: music runs under them and the format is busier - a safety net only: the approved Harness Engineering shorts
+# shorts: the format is busier - a safety net only: the approved Harness Engineering shorts
 # peaked at 10 sounds in 10 s with accents 11 s+ apart, so nothing they did is dropped
 SHORTS_RULES = dict(first_per_src=(), pop_max=None, pop_gap=0.0, family_gap={'accent': 8.0}, min_sep=0.25, density=(10, 10.0))
 

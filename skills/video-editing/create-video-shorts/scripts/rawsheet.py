@@ -36,7 +36,7 @@ with ThreadPoolExecutor(12) as ex: res = [r for r in ex.map(grab, ts) if r]
 miss = [t for t in ts if raw_at(t)[0] is None]
 if miss: print('no raw item at', miss, '(a gap, the montage, a title card or a generated graphic in the long-form)')
 if not res: sys.exit('nothing to show')
-W, H = 640, 360; n = 4
+W, H = 640, 360; n = int(os.environ.get('RAW_COLS','4'))
 S = Image.new('RGB', (W * n, H * ((len(res) + n - 1) // n)))
 fnt = ImageFont.truetype('fonts/Poppins-Medium.ttf', 22) if os.path.exists('fonts/Poppins-Medium.ttf') else ImageFont.load_default()
 for i, (f, t, fn, r) in enumerate(res):

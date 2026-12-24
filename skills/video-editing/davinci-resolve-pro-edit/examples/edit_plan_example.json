@@ -234,6 +234,16 @@
  },
  "publish": {
   "title": "Sonnet 5.5 vs Opus 5.5 vs Fable 5.1: Same Prompt, Real Costs",
-  "description": "I gave Sonnet 5.5, Opus 5.5 and Fable 5.1 the exact same prompt in Claude Code: build a polished 3D mini golf game. Here is how the three games compare on quality, speed and real session cost."
+  "description": "I gave Sonnet 5.5, Opus 5.5 and Fable 5.1 the exact same prompt in Claude Code: build a polished 3D mini golf game. Here is how the three games compare on quality, speed and real session cost.",
+  "links": [],
+  "chapters": [
+   {"t": 0.0, "title": "Sonnet 5.5 vs Opus 5.5 vs Fable 5.1"},
+   {"t": 41.0, "title": "Running the same prompt on all three"},
+   {"t": 256.09, "title": "Fable 5.1 results"},
+   {"t": 376.9, "title": "Opus 5.5 results"},
+   {"t": 495.45, "title": "Sonnet 5.5 results"}
+  ],
+  "tags": ["sonnet 5.5", "opus 5.5", "fable 5.1", "sonnet 5.5 vs opus 5.5", "claude code", "claude sonnet 5.5", "claude opus 5.5", "ai coding", "claude code 3d game"],
+  "_note": "No sponsor on this video, so no \"sponsor\" key (with one: \"sponsor\": \"🔥 <CTA>: <link> - use code <CODE> ...\" verbatim from the brief). The tags here are illustrative; research real ones with keyword_research.py."
  }
 }

@@ -1,0 +1,13 @@
+{
+ "beats": [
+  {
+   "id": "d3d01",
+   "kind": "gfx",
+   "layout": "fvc",
+   "t0": 10.0,
+   "t1": 17.0,
+   "note": "EXAMPLE. \"This model runs on your own computer, on the graphics card.\" Frame 0 = the 3D monitor playing the chat; \"computer\" -> pull back to the desk + glass gaming PC; \"graphics\" -> push into the side glass, GPU lights azure; \"card\" -> a 2D glass card pinned to the GPU.",
+   "dyncam_corner": "tr"
+  }
+ ]
+}

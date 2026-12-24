@@ -6,8 +6,10 @@ Conventions:
 - `W`: `P/work-<video stem>`. Every script runs with `W` as the working directory.
 - `PY`: `../.venv/Scripts/python.exe` (Windows), or `../.venv/bin/python` elsewhere.
 - Shorts are named `s1`, `s2` and so on. Graphic runs are named `<short>_r<run index>`.
+- Windows shells: write longer code with a file-writing tool (Git Bash turns `\n` inside a Python heredoc into a real newline); background with one subshell per job (`(cd W && a && b) & (cd W && c)`: `cd W && (a; b) & c` runs `c` in the old folder); a folder that is a shell's working directory can't be renamed.
+- New code: read JSON as UTF-8, never pass `bufsize=` to a frame pipe (speed.md 9.5), and round any raw-frame reader's crop of the camera window to even sizes (ffmpeg's `crop` rounds odd sizes down on yuv420p and the reader silently reads garbage).
 
-Contents: [0 Setup](#0-setup) · [1 Ingest](#1-ingest-and-analysis-all-in-parallel) · [2 Plan](#2-plan) · [3 Cut](#3-cut) · [4 Fan out](#4-fan-out) · [5 Composite](#5-audio-and-composite) · [6 Deliver](#6-verify-and-deliver) · [7 Edits](#7-edits)
+Contents: [0 Setup](#0-setup) · [1 Ingest](#1-ingest-and-analysis-all-in-parallel) · [2 Plan](#2-plan) · [3 Cut](#3-cut) · [4 Fan out](#4-fan-out) · [5 Composite](#5-audio-and-composite) · [6 Deliver](#6-verify-and-deliver) · [6b QC review](#6b-the-fresh-eyes-qc-review-before-every-delivery) · [7 Edits](#7-edits)
 
 ## 0. Setup
 ```bash
@@ -35,7 +37,7 @@ One call, run it in the background while you brief the research subagent. It pri
 What it runs (the same scripts, which you can still run by hand):
 ```bash
 $PY scripts/ingest.py                 # the ONE decode of the master; writes ingest_audio.done, then ingest.done
-$PY scripts/transcribe.py clean16.wav transcript_full.json   # GPU Whisper large-v3, batched, word timestamps (~8 s for 15 min; as soon as ingest_audio.done exists)
+$CW scripts/listen.py all --hotwords "A, B"   # CrisperWhisper, phrase by phrase (~1 s each, resumable with --resume) -> fc/listing.txt (READ ALL), transcript_full.json
 $PY scripts/detect_camera.py          # as soon as ingest.done exists -> LOOK at detect_camera.png
 $PY scripts/gaze.py &  $PY scripts/zoomscan.py &              # both read the proxy + camera window, 8 parallel slices each
 ```
@@ -51,9 +53,9 @@ If a clean-audio file exists, ingest cross-correlates it against the camera trac
 - **`detect_camera.py` WARNING:** it lists sample times whose face sits elsewhere (the webcam moves for a stretch, or a full-frame shot). Keep camera runs out of those stretches.
 - **`gaze.py`:**
   - Prints two head-pose clusters: on-lens vs reading. The on-lens one is NOT always the frontal one: with the webcam beside the screen, looking at the lens is the turned cluster. Nor is it always the turned one (Harness Engineering: the frontal cluster was the lens, the slides were to his left). Calibrate on frames of known moments (a to-camera sign-off, a line read off a slide) with `eyesheet.py --window`.
-  - In `pip` mode, it also lists stretches where a finished edit cuts to a full-frame camera shot. Mark lines taken from those with `"cam": "fullframe"`.
+  - In `pip` mode, it also lists stretches where a finished edit cuts to a full-frame camera shot. Mark lines taken from those with `"cam": "fullframe"` (the sharpest camera footage there is: prefer it for full cam), after looking at their frames: the long-form's keyword pops can be burned in there (zoomscan sees framing, not text).
   - It runs `GAZE_WORKERS` (8) slices of the proxy in parallel, each with its own landmarker warmed up on the second before its slice. If `detect_camera.py` got the window wrong, fix `project.json` and re-run `gaze.py` (under a minute).
-- **`zoomscan.py`:** lists punch-ins and framing jumps baked into the source. Keep every camera run clear of them. Also sliced (`ZOOM_WORKERS`, 8), with identical rows to a sequential pass.
+- **`zoomscan.py`:** lists punch-ins and framing jumps baked into the source. Keep every camera run clear of them. Also sliced (`ZOOM_WORKERS`, 8), with identical rows to a sequential pass. Its "tracking lost" lists transitions that warp the webcam (a "bounce" for ~0.7 s): a line that starts inside one opens as a short full-visual cutaway (1.35 s worked) and switches to the camera at a later word.
 
 ### 1b. Finished edit with sound under the voice (only if needed)
 If the source is a finished edit whose audio has music, a riser or SFX under lines you may keep, rebuild the clean audio from a clean voice stem (e.g. the long-form edit's dialogue track; a davinci-resolve-pro-edit run keeps `voice48.wav`). Do this before `cut.sh`. The transcript doesn't need re-running.
@@ -64,7 +66,7 @@ $PY scripts/clean_from_stem.py --suspects    # where the export has extra low-ba
 # project.json -> "clean_stem.patches": [[t0, t1, "why"], ...]   kept lines inside music/SFX spans; boundaries in quiet gaps
 $PY scripts/clean_from_stem.py --build       # clean48/clean16/rms10ms rebuilt, export audio kept as export48.wav
 ```
-- **What gets patched:** only the patch windows take the stem. It is EQ-, compression- and level-matched to the export, so patched and unpatched lines sound the same. Everything else stays the export's own (processed) voice.
+- **What gets patched:** only the patch windows take the stem. It is EQ-, compression- and level-matched to the export, so patched and unpatched lines sound the same. Everything else stays the export's own (processed) voice. A long-form with SFX all through the talk gets one patch [0, END], with `fit_exclude` windows over any music for the EQ / compression fit.
 - **Never patch** a stretch the stem lacks, e.g. a call's far-end voice. `--scan` lists it as weak correlation.
 - **The hook:** treat it as suspect even when `--suspects` is quiet. A music bed far under the voice doesn't show in the low band.
 
@@ -89,7 +91,14 @@ $PY scripts/clean_from_stem.py --scan        # the stem is on the export's own t
 - **Patch only the voiced stretches you keep.** A raw recording that caught game or demo audio through the speakers also matches the export's montage or playthrough, so `--scan` reports sync there too. Set `clean_stem.sync` and `clean_stem.patches` by hand to the talk (e.g. `[[0, 42.2, 0], [114.3, 928, 0]]`), with boundaries in quiet gaps. Set `fit_exclude` on any patch with music under the voice (an intro over gameplay). Stretches outside the patches keep the export's audio; a line of the game's own dialogue can come from there.
 - `--build`, then check the EQ match it prints (Last Call: within 0.6 dB per band).
 
-Meanwhile, spawn a research subagent (after §1c: only for claims `captures/facts.json` doesn't cover). It fact-checks every figure the speaker says against 2+ sources. It also captures source pages, logos and pricing tables as 2x PNGs into `W/captures/` using a local Playwright, and writes `captures/facts.json`.
+Meanwhile, spawn a research subagent (after §1c: only for claims `captures/facts.json` doesn't cover). It fact-checks every figure the speaker says against 2+ sources. It also captures source pages, logos and pricing tables as 2x PNGs into `W/captures/` using a local Playwright, and writes `captures/facts.json`. Use Playwright's new headless mode (`channel: 'chromium'`: OpenAI's pages refuse plain headless Chromium), and capture US prices (pricing pages localise by country; log it in the report).
+
+### 1d. Raw WEBCAM + DESKTOP pairs (no finished edit)
+Join the webcam files into one master (concat demuxer, stream copy, then rebuild the audio sample-exactly from each file as ALAC and
+check frame md5s around every join); measure each desktop file's lag against its webcam (cross-correlation, 80-180 ms on OBS) and
+keep `rawmap.json` (master time -> desktop file + time). Write it as `longform_program.json` too, so `rawsheet.py` and
+`import_longform.py --at` work. The camera is `mode: full`; the desktop recordings are the B-roll source.
+`$CW` = the CrisperWhisper env's Python (`~/.venvs/crisperwhisper` or `VEDIT_VENV`).
 
 ## 2. Plan
 1. Read `transcript_full.json`, the gaze runs and the zoom events, then pick the lines for each short.
@@ -104,7 +113,7 @@ Meanwhile, spawn a research subagent (after §1c: only for claims `captures/fact
 3. Write `shorts.json`, using `SKILL/examples/harness-engineering/shorts.json` as the model (`plan_example_shorts.json` is a smaller one). Per short:
    - `title` and `cover` (one or two lines). The outro card is "Watch the full video" by default (`cta_mode: 'full_video'`, optional `cta_text`); `cta_mode: 'comment'` + `cta_keyword` only on request
    - `highlights`: meaningful caption words or phrases, longest first
-   - `music`: `{"style": "cinematic"}` (the default, Leon's pick) or `indie` | `piano_pop` | `electro_pop` | `lofi` | `chillhop` | `ambient` | `synthwave` | `upbeat`, chosen to fit this short's topic and energy. Optional: `prompt` / `structure` (your own ACE-Step caption and section tags), `bpm`, `takes` (3), `seed`, `under_voice_lu` (15), `file` (a WAV to use as it is), `generate: false` (the synthesized bed of `music.py`, with `mood` warm|moody). The seeds default to a hash of the title, so every short gets its own takes.
+   - no `music` key: the shorts have no music (Leon, 2026-12-08). Only for a short he asks music for: `"music": {"on": true, "file": "<the track he supplies>"}` (optional `file_offset`; without a file, the synthesized bed)
    - `lines`
 4. Give each line:
    - `id`
@@ -112,11 +121,12 @@ Meanwhile, spawn a research subagent (after §1c: only for claims `captures/fact
    - `layout`: `split`, `fc` or `fv`
    - optional `cam: "fullframe"`
    - `text`, which is the exact words and is used for alignment
-   - `switches`: `[{"t": <source s near a word>, "layout": ...}]`, to hide or show the camera at a word boundary
+   - `switches`: `[{"t": <source s near a word>, "layout": ...}]`, to hide or show the camera at a word boundary. Take `t` from the ALIGNED word (`line_align.json`, span `fi..li`), never the full transcript: its word starts run 0.15-0.4 s early, and a switch snapped a word early ("6.7 | %")
+   - optional `on`: the line's start in source seconds, overriding the RMS onset search (to start after a mouth click, or in a clean silence before a remnant of the previous word)
    - `cta: true` on the outro line (the last line; the card sits on its run)
    - optional `echo: true` on a line with a room echo (an AI voice on a call through speakers): align_lines collapses the phrases the ASR hears twice. Never on a stutter.
 
-   Write `text` exactly as it should read on screen: captions take it word for word whenever its word count matches the aligned span (casing, numbers as said, misheard words fixed).
+   Write `text` exactly as it should read on screen: captions take it word for word whenever its word count matches the aligned span (casing, numbers as said, misheard words fixed). A two-word term the ASR keeps apart ("consumer grade", "open weight") is written the same way in `text`. Names the recogniser mishears for this speaker ("Sonnet" as "Sonic", "Claude" as "cloud") go in `project.json` -> `asr_fixes` (values may be several words, aligned one by one).
 
 Rules for choosing layouts are in `editing-spec.md` sections 3–4. The hook is a split, the outro is full cam, no run runs past about 8 s, and no two runs in a row share a layout.
 
@@ -127,18 +137,19 @@ bash scripts/cut.sh s1               # align_lines -> cut2 -> verify_voice + eye
 What it runs:
 ```bash
 $PY scripts/align_lines.py           # silence-bounded re-transcription (4 parallel CUDA workers) + wav2vec2 forced alignment on the GPU -> line_align.json
-$PY scripts/cut2.py                  # onsets / true ends / pause compression / J-cuts / loud-to-loud joins -> <sk>/voice.wav, cut.json (runs + words)
-$PY scripts/verify_voice.py s1 &     # re-transcribe voice.wav (must read word-perfect) + list quiet stretches (joins must be <= 150 ms)
+$PY scripts/cut2.py                  # whole words, his pauses, ~0.30 s after a sentence / 0.22 s after a clause -> <sk>/voice.wav, cut.json (runs + words)
+$CW scripts/listen.py check s1 &     # CrisperWhisper on every line of voice.wav: each LOOK line is fixed or explained
+$PY scripts/verify_voice.py s1 &     # loudness, peak, holes over 450 ms
 $PY scripts/eyesheet.py s1 &         # 8 eye crops per line -> s1_eyes.png (LOOK at it); the stills are grabbed by 12 parallel ffmpeg seeks and cached in eyes/
 ```
 - **Switch points:** a switch snaps to the nearest aligned word start. To place one precisely, check `cut.json` → `lines[].words` and the RMS dips.
-- **Missing word:** if Whisper drops a word, add it by hand at the end of `align_lines.py`. There's a commented example there.
+- **Missing word:** if the recogniser drops a word, add it by hand at the end of `align_lines.py`. There's a commented example there.
 - **A last word missing from the proof** ("Last Call" without "98", "realistic" without "look"): the line's window ends at the first 120 ms of silence after `b + 0.25`. The full transcript's word starts run up to 0.4 s early, so a word after a short pause falls outside the window. Set `b` about 0.4 s later and re-cut.
-- **A previous word kept at the start** ("Now, Claude cannot..."): when the window's transcript lacks the short word before the line, the onset search has no previous word and keeps it. Hand-fix it in `align_lines.py`: insert that word (its RMS start and end) before `fi`, so the onset is cut in the dip between the two words. The same fix works for a line whose window starts inside the previous line's last word (heard as a stray "Hey").
+- **A previous word kept at the start** ("Now, Claude cannot..."): when the window's transcript lacks the short word before the line, the onset search has no previous word and keeps it. Hand-fix it in `align_lines.py`: insert that word (its RMS start and end) before `fi`, so the onset is cut in the dip between the two words, or set the line's `on`. The same fix works for a line whose window starts inside the previous line's last word (heard as a stray "Hey"); a line right after continuous speech can also get its first word aligned 0.9 s early (it repeated "66%"): find the real pause in `rms10ms.npy` and start the line there.
 - **Re-running:** `cut2.py` takes seconds, so iterate freely.
 
 ## 4. Fan out
-**Graphics (a few long-lived agents):** copy `SKILL/examples/GFX_BRIEF_template.md` to `GFX_BRIEF.md` and fill it in like `SKILL/examples/harness-engineering/GFX_BRIEF.md` (paths, where to grab footage, webcam window, regions never to show, baked zooms/titles/censor, the fact-check numbers). Paste `$PY scripts/brief_runs.py` (every split / fv run with its words at run-relative times) under its Compositions heading and add one idea per composition. Then start 2-4 long-lived agents, one per 1-2 shorts, grouped by kind (real sources and footage / concept diagrams / one continuous world), each with a tag (`a`, `b`, `c`…). Never one agent per few compositions (Leon); the reference run used 3 agents for 31 compositions, about an hour each in parallel. Each tag owns `scripts/prep_assets_<tag>.py`, `gfx/asset_dims_<tag>.json` (all `asset_dims*.json` are merged) and `scripts/gfx_<tag>.py`, built with `build_gfx.py <tag>` (no tag = every `gfx_*.py`). For one short done by one agent, the single-file form below still works:
+**Graphics (a few long-lived agents):** copy `SKILL/examples/GFX_BRIEF_template.md` to `GFX_BRIEF.md` and fill it in like `SKILL/examples/harness-engineering/GFX_BRIEF.md` (paths, where to grab footage, webcam window, regions never to show, baked zooms/titles/censor, the fact-check numbers). When the video builds something, point the brief at that project's own folder: its real pages, docs and debug sheets are the richest source. Paste `$PY scripts/brief_runs.py` (every split / fv run with its words at run-relative times) under its Compositions heading and add one idea per composition. Then start 2-4 long-lived agents, one per 1-2 shorts, grouped by kind (real sources and footage / concept diagrams / one continuous world), each with a tag (`a`, `b`, `c`…). Never one agent per few compositions (Leon); the reference run used 3 agents for 31 compositions, about an hour each in parallel. Each tag owns `scripts/prep_assets_<tag>.py`, `gfx/asset_dims_<tag>.json` (all `asset_dims*.json` are merged) and `scripts/gfx_<tag>.py`, built with `build_gfx.py <tag>` (no tag = every `gfx_*.py`). For one short done by one agent, the single-file form below still works:
 1. Write `scripts/prep_assets.py`, modelled on `SKILL/examples/prep_assets.py`. It copies captures into `gfx/assets/`, cuts still crops and synced footage clips (`synced()` follows the edit map), and writes `gfx/asset_dims.json`.
 2. Give one long-lived agent the whole short (never one per composition):
    - the run's brief, from `cut.json` runs plus the plan
@@ -153,14 +164,7 @@ $PY scripts/eyesheet.py s1 &         # 8 eye crops per line -> s1_eyes.png (LOOK
    `render_full.sh` takes any number of compositions and throttles itself machine-wide: at most `RENDER_SLOTS` (3) renders at once, `HF_WORKERS` (8) Chrome browsers each, so every subagent can call it freely. An 8 s composition (1,949 frames at 240 fps) takes about 45 s alone (it was 168 s). It prints `done <r> <duration> (<frames> frames ...)` per composition; a `FAILED` line names the log.
    The old form still works for one-offs: `(cd gfx && npx --yes hyperframes render -c s1_r0.html --fps 10 --quality draft --video-frame-format png --workers 4 --output draft/s1_r0.mp4)` then `$PY scripts/draftsheet.py s1_r0 8`.
 
-**Music, in the background (GPU, 2-4 min for all shorts):**
-```bash
-$PY scripts/music_takes.py s1 s2             # 3 takes per short in ONE model load -> <sk>/music/take_<k>.wav (+ analysis), pick.json
-```
-Each take is generated 30 s longer than the short and cut so its lift (kick + bass entering) lands exactly on the hook join; the
-pick rejects takes with a vocal stem or no lift, then scores lift, gaps and dips (`pick.json` lists the others and why).
-`music_gen.py` runs in its own env (`~/.venvs/music-gen`, made by setup.sh) and waits out a busy GPU. `finish.sh` calls
-`music_takes.py <sk> --ensure`, so a short whose takes were never started still gets them (or the synthesized bed, without a GPU).
+**Music:** none (Leon, 2026-12-08). Only a short with `"music": {"on": true, ...}` (on request) gets music: the track he supplies, else the synthesized bed, mixed by `audio.py`. Never an AI music model: none is installed, and none may be downloaded.
 
 **At the same time, in the main agent:**
 ```bash
@@ -184,14 +188,13 @@ bash scripts/finish.sh s1 [NN slug]          # audio.py + every segment in paral
 ```
 What it runs:
 ```bash
-$PY scripts/music_takes.py s1 --ensure       # the music take: waits for the background job, or generates now
-$PY scripts/audio.py s1                      # library SFX (graphics events, highlight reveals, CTA, the hit on the join), riser, music, mix -> s1/stems/, s1/mix.wav, sfx_log.json
+$PY scripts/audio.py s1                      # library SFX (graphics events, highlight reveals, CTA, the hit on the join), riser, mix (no music) -> s1/stems/, s1/mix.wav, sfx_log.json
 $PY scripts/compose.py s1 --segments --no-concat   # one process per run, all at once; skips runs whose inputs are unchanged; checks every segment's frame count
 $PY scripts/thumbnail.py s1 &                # in the background: the gfx/thumbs.json moments as clean frames (no captions, CTA or cover),
                                              # one compose.py --preview --clean seek each, all at once (~3 s) -> s1/thumb/, chk/s1_thumbs.png
 $PY scripts/compose.py s1 --concat           # -> s1/final_video.mp4 (stream-copied segments + AAC 48 kHz)
 ```
-Run it only after every `render_full.sh` for the short has printed `done`. The old per-run form still works: `$PY scripts/compose.py s1 --runs 3 --seg-out s1/seg/run03.mp4`.
+Run it only after every `render_full.sh` for the short has printed `done`. The old per-run form still works: `$PY scripts/compose.py s1 --runs 3 --seg-out s1/seg/run03.mp4`. When editing compose.py's drawing: PIL's `ImageDraw` replaces pixels, it doesn't blend (a translucent fill punched a see-through hole in the CTA field), so mix translucent fills to opaque first or `alpha_composite` a layer.
 
 **Split geometry** (`s1/cam/split_geom.json`) comes from measurements. Delete the file to re-measure.
 - **Webcam window:** one scale for the whole short, so the whole face (hair to chin) fits in the visible card, with the hair about 95 px above the edge. Blurred side strips fill in where needed.
@@ -218,9 +221,29 @@ The CTA lines use the full video's LIVE title: `curl -s "https://www.youtube.com
 
 `$PY scripts/report_data.py s1` prints the report's numbers in one go:
 - lines with source ranges, runs and END;
-- every SFX event with its absolute time and level, the riser, and the music parameters;
+- every SFX event with its absolute time and level, and the riser;
 - the split geometry, the file facts, and the integrated loudness and true peak of `final_video.mp4`;
 - the picked thumbnail and the candidates it beat.
+
+## 6b. The fresh-eyes QC review (before every delivery)
+Spawn a NEW general-purpose agent with no history of the edit: it gets the tools and the rules, not the editor's opinions. It reviews by MEASUREMENT (an agent can't watch video), runs the scans, looks only where they point, and never changes anything. Give it `W`, the shorts, `editing-spec.md`, SKILL.md's "Things that are easy to get wrong", Leon's notes from earlier rounds, and what is intentional (the J-cut caption lead, the white capture frames, a finished edit's blurs).
+```bash
+$PY scripts/review/qc.py s1 s2 s3 s4 [--out review]   # ~1 min for four shorts -> review/<sk>/qc.txt (read first), qc.json, edges_N.png, picture.png, audio_N.png, sfx.png
+$PY scripts/review/cuts.py s1                                        # every cut and take join, 9 frames each -> chk/s1_cuts.png: look at all of it
+$PY scripts/review/qc_look.py frames <sk>/final_video.mp4 out.png 3.217 --around 2 [--crop x,y,w,h]   # frames / full-res crops at short times
+$PY scripts/review/qc_look.py audio <sk>/stems/voice.wav out.png 17.68 --words <sk>                  # waveform + spectrogram, words and joins
+$PY scripts/review/qc_look.py recheck <sk>/stems/voice.wav 24.8:27.0                                 # CrisperWhisper on that window ALONE
+```
+`qc.py` reads `cut.json`; a final rendered from an earlier cut (its frame count differs from END) needs `--cut <that cut>`, or every time is off. Its checks and thresholds (tuned on the four Ollama + Qwen 4 shorts: 7 flags, 3 real defects, 3 minor or taste, 1 accent mis-hearing; 28 leads dismissed with their reason):
+- **File:** 1080x1920 at 60 fps, frames = END, AAC 48 kHz stereo, -14 LUFS / true peak <= -1, final audio vs `mix.wav` lag 0, no music stem unless the plan turned music on.
+- **Plan:** runs <= 8.2 s, layouts never repeat back to back, all three used, hook split, outro full cam.
+- **Picture** (per-frame luma, NVDEC at 144x256): a hard cut INTO a bright frame (+60 to a mean >= 130: eye strain, graphics.md's brightness rule); white runs (>= 200 for 0.5 s); 1-2 frame flashes; a POP at a cut (the last frame before it or the first after it jumps 3x the motion around it: it found an Ollama short's hook ending on one camera frame from another moment); singles inside full visuals only (the camera's frame cadence made false ones); frame 1 must have lost the cover.
+- **Voice:** clicks in `stems/voice.wav` ALONE, so an SFX key can't pass for a mouth click: >3 kHz 2 ms energy 30 dB over a 0.3 s median and <= 8 ms wide (wider is sibilance); a narrow burst at a plosive's edge under +40 dB is its release. Digital silence only where the cut made it (a gated voice chain's own pauses are by design), and under 40 ms in room tone below -60 dBFS it's masked by the next word.
+- **Edges, against the SOURCE:** a word's hiss (>4 kHz, contiguous with the word) of which the tail fade keeps under half (it caught "itself" with its "f" cut 60 ms short into the next line, which the RMS tail rule passed); a line whose audio starts with sound as loud as the word just before it, or in connected speech before the dip ("Well,|Now"); a line ending mid-clause that the next line doesn't carry on.
+- **Words:** a CrisperWhisper pass, line by line, diffed against the plan's words; double words and n-grams repeated across a join, unless the plan says them twice ("dash dash"); every lead re-transcribed ALONE, since whole-file passes invent doubles ("spot spot") and split numbers ("24GB"). Captions vs the plan, flashes under 0.1 s, frame 0 clean.
+- **SFX:** every sound against the picture under it (fewer than 12 thumb pixels change: a sound over nothing; the faintest real landing, a thin outline drawing in, changed 22), samples per type, density, accent spacing.
+
+Then it looks itself: every edge sheet (the cover, each run edge, the CTA and the last frame), a full-resolution crop of every capture and UI frame for privacy (spec section 5), every number about the short itself, and the second transcript read top to bottom as a stranger (the story test). It writes `review/findings.md`: must-fix / should-fix / taste, then the dismissed flags, each with a time, evidence (numbers and image paths) and a fix. Fix the must-fix and should-fix items (re-check each one first), `finish.sh`, then `qc.py` again on the new files and a frame-exact look at every fixed spot.
 
 ## 7. Edits
 Change the smallest thing and re-run only what it touches. `finish.sh` re-renders only the segments whose inputs changed (it prints which), so after any of these the last step is always `bash scripts/finish.sh s1 NN slug`:
@@ -229,9 +252,9 @@ Change the smallest thing and re-run only what it touches. `finish.sh` re-render
 - **Camera framing (split):** delete `s1/cam/split_geom.json`, then `finish.sh` (the split segments re-render).
 - **One graphic:** edit `gfx_<sk>.py`, rebuild, `render_full.sh` for that run, then `finish.sh` (that run's segment only).
 - **Line timing or line choice:** edit `shorts.json`, then `cut.sh` (align_lines re-transcribes every line; it's fast), `prep.sh` (the camera clips and mattes of the runs that moved; mattes are cached per run file), re-render the graphics whose runs moved, then `finish.sh`.
-- **Music or SFX levels:** `finish.sh` (audio.py + concat, seconds; no segment is touched).
-- **Another music take:** listen to `edit/short-NN_<slug>/music_takes/`, then `$PY scripts/music_takes.py s1 --pick 2` and `finish.sh` (audio + concat only). **A given track instead** (e.g. the long-form hook track after a rejected take): `"music": {"style": "cinematic", "file": "<track.wav>", "file_offset": <s>}` in `shorts.json`, the offset putting the track's lift on the hook join, then `finish.sh` (it delivers the track marked "(in the short)"). New takes in another style: change `music.style` in `shorts.json`, delete `s1/music/`, run `music_takes.py s1`.
+- **SFX levels:** `finish.sh` (audio.py + concat, seconds; no segment is touched).
 - **SFX levels and rules:** shorts.json `sfx_levels` (LU under the voice per type) and `sfx_rules` override `sfxlib.SHORTS_TARGET` / `SHORTS_RULES`; `audio.py` prints the short's sounds per minute and anything it did not play.
 - **SFX:** the library lives in the skill (`assets/sfx`); `sfx_library.py --check` / `build` / `list`. Prefer other sounds per short with `"sfx_prefer": {"sting": ["hit_minimal"], "riser": ["cinematic_build"]}`; `"sting": false` drops the hit on the join; `"auto_sfx": false` drops the automatic highlight swishes and the hit.
 - **Title, description or captions:** edit `PUBLISH.md` only.
 - **Thumbnail:** `thumbnail.py s1 --pick <t> NN slug` with another candidate, or add moments first (`thumbnail.py s1 t1,t2`); nothing else re-renders. After a graphic changes, `finish.sh` re-renders the candidates by itself.
+- **A revision (Leon's notes or the QC's):** re-check each must-fix before acting on it, then `qc.py` on every changed short and a frame-exact look at each fixed spot. Deliver with the list of visible changes per short with their times; when several shorts changed, also the reel: `$PY scripts/review/changes_reel.py ../edit/what-changed.mp4 --notes notes.json` (notes: `[{"file": "../edit/short-02_<slug>/final.mp4", "t0": 6.0, "t1": 7.2, "text": "short 02 0:06 - softer cut into the page"}]`).

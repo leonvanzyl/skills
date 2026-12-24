@@ -1,0 +1,250 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  /* Leon YouTube design system tokens (references/design-system/tokens) */
+  @font-face { font-family: 'Figtree'; src: url('../fonts/Figtree-VF.ttf') format('truetype'); font-weight: 300 900; }
+  @font-face { font-family: 'Geist Mono'; src: url('../fonts/GeistMono-VF.ttf') format('truetype'); font-weight: 100 900; }
+  :root {
+    --stage-950: #0B0C0E; --stage-900: #111214; --stage-800: #18191C; --stage-700: #212226; --stage-600: #2C2D31;
+    --hairline: rgba(255,255,255,0.09); --hairline-strong: rgba(255,255,255,0.16);
+    --text: #FFFFFF; --text-secondary: #A3A6AD; --text-muted: #7E818A;
+    --azure: #2F95FF; --ember: #FF8A5B; --iris: #9C7CFF; --mint: #4FD6A0;
+    /* an alpha overlay can't blur what is under it, so the glass is more opaque than the slides' 62% (editing spec, keyword pops) */
+    --glass: rgba(24, 25, 28, 0.90);
+    --shadow-panel: inset 0 1px 0 rgba(255,255,255,0.07), 0 50px 120px -40px rgba(0,0,0,0.85), 0 18px 40px -18px rgba(0,0,0,0.7);
+    --glow-azure: 0 0 0 1px rgba(47,149,255,0.30), 0 0 110px -30px rgba(47,149,255,0.8);
+    --sans: 'Figtree', system-ui, sans-serif; --mono: 'Geist Mono', ui-monospace, monospace;
+  }
+  html, body { margin: 0; width: 1920px; height: 1080px; background: transparent; overflow: hidden; }
+  .v { position: absolute; inset: 0; display: none; }
+  .label { font-family: var(--mono); font-weight: 500; font-size: 18px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-muted); }
+  .name { font-family: var(--sans); font-weight: 600; color: var(--text); letter-spacing: -0.025em; line-height: 1; white-space: nowrap; }
+  .glass { background: var(--glass); border: 1px solid var(--hairline); box-shadow: var(--shadow-panel); box-sizing: border-box; }
+  .logo { width: 84px; height: 84px; border-radius: 22px; background: #0d0f12 url('../gfx/assets/agentmon_icon.png') center/86% no-repeat;
+          box-shadow: inset 0 0 0 1px rgba(255,255,255,0.10), 0 12px 24px -10px rgba(0,0,0,0.7); flex: none; }
+  .line { height: 5px; border-radius: 3px; background: var(--azure); box-shadow: 0 0 14px rgba(47,149,255,0.75); transform-origin: left center; }
+  /* reel caption, top-left over the empty stage above the panel */
+  #cap { position: absolute; left: 64px; top: 92px; display: flex; align-items: baseline; gap: 18px; }
+  #cap .k { font-family: var(--sans); font-weight: 600; font-size: 64px; color: var(--text); letter-spacing: -0.03em; }
+  #cap .t { font-family: var(--mono); font-weight: 500; font-size: 22px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-secondary); }
+
+  /* A: glass card with the official logo, accent line on the name */
+  #a .card { position: absolute; left: 64px; top: 852px; height: 152px; padding: 0 44px 0 34px; border-radius: 28px; display: flex; align-items: center; gap: 28px; }
+  #a .name { font-size: 54px; }
+  #a .txt { display: flex; flex-direction: column; gap: 12px; }
+  #a .line { margin-top: 4px; width: 100%; }
+
+  /* B: broadcast bar, the plate wipes open from it */
+  #b .bar { position: absolute; left: 64px; top: 870px; width: 7px; height: 124px; border-radius: 4px; background: var(--azure);
+            box-shadow: 0 0 18px rgba(47,149,255,0.8); transform-origin: center bottom; }
+  #b .plate { position: absolute; left: 80px; top: 870px; height: 124px; padding: 0 48px 0 34px; border-radius: 0 20px 20px 0; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+  #b .name { font-size: 54px; }
+  #b .label .dot { color: var(--azure); }
+
+  /* C: a glossy azure icon tile and bare type on the stage */
+  #c .tile { position: absolute; left: 70px; top: 870px; width: 112px; height: 112px; border-radius: 28.5%;
+             background: linear-gradient(155deg, #8FCBFF 0%, #3B98FF 45%, #1B63E6 100%);
+             box-shadow: inset 0 3px 2px rgba(255,255,255,0.55), inset 0 -12px 20px rgba(6,26,84,0.45), 0 26px 50px -14px rgba(47,149,255,0.7); }
+  #c .gloss { position: absolute; left: 10%; right: 10%; top: 6%; height: 44%; border-radius: 40% 40% 60% 60% / 50% 50% 70% 70%;
+              background: linear-gradient(180deg, rgba(255,255,255,0.45), rgba(255,255,255,0)); }
+  #c .tile svg { position: absolute; inset: 0; margin: auto; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.3)); }
+  #c .txt { position: absolute; left: 216px; top: 868px; }
+  #c .mask { overflow: hidden; padding-bottom: 6px; }
+  #c .label { color: var(--azure); font-size: 22px; }
+  #c .name { font-size: 76px; text-shadow: 0 10px 30px rgba(0,0,0,0.55); margin-top: 10px; }
+
+  /* D: a "live" pill that grows from its dot */
+  #d .pill { position: absolute; left: 64px; top: 922px; height: 80px; border-radius: 999px; overflow: hidden; display: flex; align-items: center; }
+  #d .inner { display: flex; align-items: center; gap: 20px; padding: 0 40px 0 30px; white-space: nowrap; }
+  #d .dotw { position: relative; width: 20px; height: 20px; flex: none; }
+  #d .dot, #d .ring { position: absolute; inset: 0; border-radius: 50%; background: var(--azure); }
+  #d .dot { box-shadow: 0 0 14px rgba(47,149,255,0.9); }
+  #d .ring { background: transparent; border: 2px solid var(--azure); }
+  #d .sep { width: 1px; height: 34px; background: var(--hairline-strong); }
+  #d .name { font-size: 38px; }
+
+  /* E: a card that tips up into place, with the link */
+  #e .wrap { position: absolute; left: 64px; top: 846px; perspective: 900px; }
+  #e .card { height: 160px; padding: 0 48px 0 34px; border-radius: 28px; display: flex; align-items: center; gap: 28px; transform-origin: center bottom; }
+  #e .txt { display: flex; flex-direction: column; gap: 10px; }
+  #e .name { font-size: 50px; }
+  #e .url { font-family: var(--mono); font-weight: 500; font-size: 22px; color: var(--azure); letter-spacing: 0.01em; }
+
+  /* F: editorial block reveal, bare type */
+  #f .txt { position: absolute; left: 70px; top: 856px; }
+  #f .row { position: relative; display: inline-block; }
+  #f .block { position: absolute; left: -10px; right: -14px; top: -6px; bottom: -4px; background: var(--azure); border-radius: 6px; transform-origin: left center; }
+  #f .name { font-size: 84px; text-shadow: 0 10px 30px rgba(0,0,0,0.55); }
+  #f .label { display: block; margin-bottom: 16px; color: var(--text-secondary); }
+
+  /* G: glass with a drawn gradient hairline */
+  #g .card { position: absolute; left: 64px; top: 852px; width: 640px; height: 152px; border-radius: 28px; display: flex; align-items: center; gap: 28px; padding: 0 0 0 34px; }
+  #g svg.frame { position: absolute; left: 63px; top: 851px; overflow: visible; }
+  #g .txt { display: flex; flex-direction: column; gap: 12px; }
+  #g .name { font-size: 54px; }
+
+  /* H: a solid accent tab with a glass plate */
+  #h .unit { position: absolute; left: 64px; top: 874px; height: 120px; display: flex; align-items: stretch; }
+  #h .tab { background: var(--azure); border-radius: 20px 0 0 20px; padding: 0 26px; display: flex; align-items: center; box-shadow: 0 0 40px -6px rgba(47,149,255,0.7); }
+  #h .tab .label { color: #fff; font-size: 18px; writing-mode: horizontal-tb; }
+  #h .plate { border-radius: 0 20px 20px 0; padding: 0 44px 0 26px; display: flex; align-items: center; gap: 24px; border-left: none; }
+  #h .logo { width: 72px; height: 72px; border-radius: 18px; }
+  #h .name { font-size: 50px; }
+</style>
+</head>
+<body>
+<div id="cap"><span class="k" id="capk">A</span><span class="t" id="capt"></span></div>
+
+<div class="v" id="a">
+  <div class="card glass"><div class="logo"></div>
+    <div class="txt"><div class="label">Paid promotion</div><div class="name">AgentMon Live</div><div class="line"></div></div></div>
+</div>
+
+<div class="v" id="b">
+  <div class="plate glass"><div class="name">AgentMon Live</div><div class="label">Sponsor <span class="dot">&middot;</span> by Codenotary</div></div>
+  <div class="bar"></div>
+</div>
+
+<div class="v" id="c">
+  <div class="tile"><div class="gloss"></div>
+    <svg width="64" height="44" viewBox="0 0 64 44" fill="none"><ellipse cx="18" cy="22" rx="14" ry="18" fill="#fff"/><ellipse cx="46" cy="22" rx="14" ry="18" fill="#fff"/>
+      <circle cx="21" cy="25" r="6.5" fill="#1B4FB8"/><circle cx="49" cy="25" r="6.5" fill="#1B4FB8"/></svg></div>
+  <div class="txt"><div class="mask"><div class="label">Today's sponsor</div></div><div class="mask"><div class="name">AgentMon Live</div></div></div>
+</div>
+
+<div class="v" id="d">
+  <div class="pill glass"><div class="inner"><div class="dotw"><div class="ring"></div><div class="dot"></div></div>
+    <div class="label">Sponsored</div><div class="sep"></div><div class="name">AgentMon Live</div></div></div>
+</div>
+
+<div class="v" id="e">
+  <div class="wrap"><div class="card glass"><div class="logo"></div>
+    <div class="txt"><div class="label">Sponsor</div><div class="name">AgentMon Live</div><div class="url">codenotary.com/agentmon-live</div></div></div></div>
+</div>
+
+<div class="v" id="f">
+  <div class="txt"><span class="label">Sponsored by</span><div class="row"><div class="name">AgentMon Live</div><div class="block"></div></div></div>
+</div>
+
+<div class="v" id="g">
+  <div class="card glass"><div class="logo"></div><div class="txt"><div class="name">AgentMon Live</div><div class="label">Paid promotion &middot; Codenotary</div></div></div>
+  <svg class="frame" width="642" height="154"><defs><linearGradient id="gg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8FCBFF"/><stop offset="0.5" stop-color="#2F95FF"/><stop offset="1" stop-color="#1B63E6"/></linearGradient>
+    <filter id="gl" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="5"/></filter></defs>
+    <rect id="gr2" x="1" y="1" width="640" height="152" rx="28" ry="28" stroke="url(#gg)" stroke-width="3" fill="none" filter="url(#gl)" opacity="0.8"/>
+    <rect id="gr" x="1" y="1" width="640" height="152" rx="28" ry="28" stroke="url(#gg)" stroke-width="2" fill="none"/></svg>
+</div>
+
+<div class="v" id="h">
+  <div class="unit"><div class="tab"><div class="label">Sponsor</div></div>
+    <div class="plate glass"><div class="logo"></div><div class="name">AgentMon Live</div></div></div>
+</div>
+
+<script src="../gfx/gsap.min.js"></script>
+<script>
+  const NAMES = [['A', 'Glass card + logo'], ['B', 'Broadcast bar'], ['C', 'Icon tile + type'], ['D', 'Live pill'],
+                 ['E', 'Card + link'], ['F', 'Block reveal'], ['G', 'Gradient hairline'], ['H', 'Accent tab']];
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  // timing over the 3.8 s disclosure line: land at 0.30, "AgentMon Live" spoken at 2.60-3.30, out by 3.75
+  const IN = 0.30, BEAT = 2.58, OUT = 3.38;
+  const T = {};
+  function build() {
+    ids.forEach(id => { document.getElementById(id).style.display = 'block'; });
+  const q = (v, s) => document.querySelector(`#${v} ${s}`);
+  const qa = (v, s) => document.querySelectorAll(`#${v} ${s}`);
+  function tl() { return gsap.timeline({ paused: true }); }
+
+  // A
+  { const t = tl(), c = q('a', '.card');
+    t.fromTo(c, { y: 18, scale: 0.96, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.45, ease: 'power3.out' }, IN)
+     .fromTo(q('a', '.logo'), { scale: 0.6, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: 'back.out(1.8)' }, IN + 0.08)
+     .fromTo(qa('a', '.txt > :not(.line)'), { x: -12, opacity: 0 }, { x: 0, opacity: 1, duration: 0.4, stagger: 0.07, ease: 'power3.out' }, IN + 0.14)
+     .fromTo(q('a', '.line'), { scaleX: 0 }, { scaleX: 1, duration: 0.4, ease: 'power3.out' }, BEAT)
+     .to(c, { y: 10, opacity: 0, duration: 0.3, ease: 'power2.in' }, OUT);
+    T.a = t; }
+  // B
+  { const t = tl(), p = q('b', '.plate');
+    t.fromTo(q('b', '.bar'), { scaleY: 0 }, { scaleY: 1, duration: 0.32, ease: 'power3.out' }, IN)
+     .fromTo(p, { clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)', duration: 0.5, ease: 'power3.inOut' }, IN + 0.18)
+     .fromTo(qa('b', '.plate > *'), { x: -24, opacity: 0 }, { x: 0, opacity: 1, duration: 0.45, stagger: 0.08, ease: 'power3.out' }, IN + 0.36)
+     .fromTo(q('b', '.bar'), { boxShadow: '0 0 18px rgba(47,149,255,0.8)' }, { boxShadow: '0 0 34px rgba(47,149,255,1)', duration: 0.25, yoyo: true, repeat: 1 }, BEAT)
+     .to(p, { clipPath: 'inset(0 100% 0 0)', duration: 0.32, ease: 'power3.in' }, OUT - 0.05)
+     .to(q('b', '.bar'), { scaleY: 0, duration: 0.22, ease: 'power3.in' }, OUT + 0.18);
+    T.b = t; }
+  // C
+  { const t = tl(), tile = q('c', '.tile');
+    t.fromTo(tile, { scale: 0.4, rotation: -24, opacity: 0 }, { scale: 1, rotation: -8, opacity: 1, duration: 0.6, ease: 'back.out(1.7)' }, IN)
+     .fromTo(tile, { y: 0 }, { y: -8, duration: 1.6, ease: 'sine.inOut', yoyo: true, repeat: 1 }, IN + 0.6)
+     .fromTo(qa('c', '.mask > *'), { yPercent: 110 }, { yPercent: 0, duration: 0.5, stagger: 0.09, ease: 'power3.out' }, IN + 0.16)
+     .fromTo(tile, { rotation: -8 }, { rotation: 4, duration: 0.18, yoyo: true, repeat: 1, ease: 'power2.out' }, BEAT)
+     .to(qa('c', '.mask > *'), { yPercent: 110, duration: 0.3, stagger: 0.05, ease: 'power3.in' }, OUT)
+     .to(tile, { scale: 0.5, opacity: 0, duration: 0.3, ease: 'power3.in' }, OUT + 0.06);
+    T.c = t; }
+  // D
+  { const t = tl(), pill = q('d', '.pill'), inner = q('d', '.inner'), full = inner.getBoundingClientRect().width;
+    t.fromTo(pill, { width: 80, opacity: 0, scale: 0.6 }, { width: 80, opacity: 1, scale: 1, duration: 0.3, ease: 'back.out(2)' }, IN)
+     .to(pill, { width: full, duration: 0.5, ease: 'power3.inOut' }, IN + 0.22)
+     .fromTo(qa('d', '.inner > :not(.dotw)'), { opacity: 0, x: -10 }, { opacity: 1, x: 0, duration: 0.35, stagger: 0.06, ease: 'power3.out' }, IN + 0.42)
+     .fromTo(q('d', '.ring'), { scale: 1, opacity: 0.9 }, { scale: 2.6, opacity: 0, duration: 1.1, ease: 'power2.out', repeat: 3 }, IN + 0.3)
+     .to(qa('d', '.inner > :not(.dotw)'), { opacity: 0, duration: 0.18 }, OUT)
+     .to(pill, { width: 80, duration: 0.26, ease: 'power3.inOut' }, OUT + 0.02)
+     .to(pill, { opacity: 0, scale: 0.6, duration: 0.16, ease: 'power2.in' }, OUT + 0.22);
+    T.d = t; }
+  // E
+  { const t = tl(), c = q('e', '.card');
+    t.fromTo(c, { rotationX: 70, y: 30, opacity: 0 }, { rotationX: 0, y: 0, opacity: 1, duration: 0.6, ease: 'power3.out' }, IN)
+     .fromTo(q('e', '.logo'), { scale: 0.6, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.45, ease: 'back.out(1.8)' }, IN + 0.18)
+     .fromTo(qa('e', '.txt > :not(.url)'), { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.4, stagger: 0.07, ease: 'power3.out' }, IN + 0.24)
+     .fromTo(q('e', '.url'), { clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)', duration: 0.7, ease: 'power2.out' }, IN + 0.55)
+     .fromTo(q('e', '.card'), { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.07), 0 50px 120px -40px rgba(0,0,0,0.85)' },
+             { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.07), 0 50px 120px -40px rgba(0,0,0,0.85), 0 0 0 1px rgba(47,149,255,0.35), 0 0 80px -20px rgba(47,149,255,0.8)', duration: 0.4 }, BEAT)
+     .to(c, { rotationX: 60, y: 20, opacity: 0, duration: 0.35, ease: 'power3.in' }, OUT);
+    T.e = t; }
+  // F
+  { const t = tl(), blk = q('f', '.block');
+    t.fromTo(q('f', '.label'), { opacity: 0, x: -10 }, { opacity: 1, x: 0, duration: 0.35, ease: 'power3.out' }, IN)
+     .set(q('f', '.name'), { opacity: 0 }, 0)
+     .fromTo(blk, { scaleX: 0, transformOrigin: 'left center' }, { scaleX: 1, duration: 0.36, ease: 'power3.inOut' }, IN + 0.08)
+     .set(q('f', '.name'), { opacity: 1 }, IN + 0.44)
+     .set(blk, { transformOrigin: 'right center' }, IN + 0.44)
+     .to(blk, { scaleX: 0, duration: 0.38, ease: 'power3.inOut' }, IN + 0.46)
+     .set(blk, { transformOrigin: 'left center' }, BEAT - 0.01)
+     .fromTo(blk, { scaleX: 0, opacity: 0.22 }, { scaleX: 1, duration: 0.45, ease: 'power3.out' }, BEAT)
+     .to(blk, { opacity: 0, duration: 0.3 }, BEAT + 0.55)
+     .to(qa('f', '.label, .name'), { opacity: 0, x: 10, duration: 0.28, stagger: 0.04, ease: 'power2.in' }, OUT);
+    T.f = t; }
+  // G
+  { const t = tl(), r = document.getElementById('gr'), r2 = document.getElementById('gr2'), L = r.getTotalLength();
+    [r, r2].forEach(x => { x.style.strokeDasharray = L; x.style.strokeDashoffset = L; });
+    t.fromTo(q('g', '.card'), { opacity: 0, scale: 0.97 }, { opacity: 1, scale: 1, duration: 0.4, ease: 'power3.out' }, IN)
+     .to([r, r2], { strokeDashoffset: 0, duration: 0.9, ease: 'power2.inOut' }, IN + 0.05)
+     .fromTo(q('g', '.logo'), { scale: 0.6, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.45, ease: 'back.out(1.8)' }, IN + 0.12)
+     .fromTo(qa('g', '.txt > *'), { opacity: 0, x: -10 }, { opacity: 1, x: 0, duration: 0.4, stagger: 0.07, ease: 'power3.out' }, IN + 0.2)
+     .fromTo(r2, { opacity: 0.8 }, { opacity: 1, duration: 0.3, yoyo: true, repeat: 1 }, BEAT)
+     .to([r, r2], { strokeDashoffset: -L, duration: 0.5, ease: 'power2.in' }, OUT - 0.1)
+     .to(q('g', '.card'), { opacity: 0, duration: 0.3, ease: 'power2.in' }, OUT + 0.05);
+    T.g = t; }
+  // H
+  { const t = tl(), tab = q('h', '.tab'), plate = q('h', '.plate');
+    t.fromTo(tab, { x: -40, opacity: 0 }, { x: 0, opacity: 1, duration: 0.38, ease: 'power3.out' }, IN)
+     .fromTo(plate, { clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)', duration: 0.5, ease: 'power3.inOut' }, IN + 0.2)
+     .fromTo(qa('h', '.plate > *'), { x: -16, opacity: 0 }, { x: 0, opacity: 1, duration: 0.4, stagger: 0.07, ease: 'power3.out' }, IN + 0.38)
+     .fromTo(tab, { boxShadow: '0 0 40px -6px rgba(47,149,255,0.7)' }, { boxShadow: '0 0 60px 0px rgba(47,149,255,1)', duration: 0.25, yoyo: true, repeat: 1 }, BEAT)
+     .to(plate, { clipPath: 'inset(0 100% 0 0)', duration: 0.3, ease: 'power3.in' }, OUT - 0.05)
+     .to(tab, { x: -30, opacity: 0, duration: 0.22, ease: 'power3.in' }, OUT + 0.12);
+    T.h = t; }
+
+    ids.forEach(id => { document.getElementById(id).style.display = 'none'; });
+  }
+  window.render = (i, t) => {
+    ids.forEach((id, k) => { document.getElementById(id).style.display = k === i ? 'block' : 'none'; });
+    document.getElementById('capk').textContent = NAMES[i][0];
+    document.getElementById('capt').textContent = NAMES[i][1];
+    T[ids[i]].seek(t, false);
+    return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  };
+  window.ready = document.fonts.ready.then(() => { build(); return true; });
+</script>
+</body>
+</html>

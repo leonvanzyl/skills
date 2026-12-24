@@ -1,0 +1,96 @@
+<!doctype html>
+<!-- view3d.html - the K3D dev viewer: one kit model on the graphite stage (or transparent), orbit camera from the URL.
+     Lives in W/gfx/ (served by scripts/still3d.cjs). Shoot it:  node scripts/still3d.cjs "view3d.html?m=gpu&az=35&el=25" 0
+     ?m=   gpu | ram | chip | apple | gamingpc | room | person | prop:<builder>   (prop:keyboard, prop:chair, prop:monitor ...)
+           person: &cast=0..11 (people2 CAST) &style=clay (default) | mannequin | chibi &mode=idle | walk | type | sit | wave | talk
+     camera  &az= (deg, around Y) &el= (deg) &dist= (m) &tx=&ty=&tz= (target) &fov=   time &t= (seconds, drives update(t))
+     look    &alpha=1 (transparent: no ground, no vignette - use still3d --alpha) &halo=<css colour>|0 &bloom=0 &env=0.55
+             &floor=0 (no shadow catcher)  &sb= (shadow box half-size, m)
+     model   &rx=&ry= (deg) &py= (m)   gpu: &pose=flat|stand|back &lift=0..1 &fade=0..1 &vram=0..1
+             chip: &variant=custom &traces= &glow= &vk=   apple: &pool= &cpu= &gpu=   gamingpc: &glowgpu=0..1 &power=0..1
+             any setter the model exposes can be added the same way. -->
+<html><head><meta charset="utf-8">
+<style>@font-face{font-family:Figtree;src:url(assets/Figtree-VF.ttf);font-weight:300 900}
+@font-face{font-family:'Geist Mono';src:url(assets/GeistMono-VF.ttf);font-weight:100 900}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#111214}
+#root{position:relative;width:1920px;height:1080px;overflow:hidden}
+#ground{position:absolute;inset:0;background:radial-gradient(ellipse 62% 52% at 50% -8%,rgba(255,255,255,.10) 0%,rgba(255,255,255,0) 70%),linear-gradient(180deg,#18191C 0%,#111214 52%,#0B0C0E 100%)}
+#vignette{position:absolute;inset:0;background:radial-gradient(130% 110% at 45% 35%,rgba(0,0,0,0) 55%,rgba(0,0,0,.5) 100%);z-index:3}
+body.alpha #ground,body.alpha #vignette{display:none}body.alpha,html.alpha,body.alpha #root{background:transparent}</style>
+<script>window.__hf={buildReady:{}};window.__hf.buildReady.k3d=new Promise(function(r,j){window.__k3dResolve=r;window.__k3dReject=j;});</script>
+<script type="importmap">{"imports":{"three":"./assets/k3d/vendor/three.module.js","three/addons/":"./assets/k3d/vendor/addons/"}}</script>
+</head><body><div id="root"><div id="ground"></div><div id="vignette"></div></div>
+<script type="module">
+import * as THREE from 'three';
+import { createStage } from './assets/k3d/stage.js';
+import { makeMaterials } from './assets/k3d/materials.js';
+const Q = new URLSearchParams(location.search);
+const num = (k, d) => (Q.has(k) ? parseFloat(Q.get(k)) : d);
+const W = innerWidth || 1920, H = innerHeight || 1080;
+document.getElementById('root').style.width = W + 'px'; document.getElementById('root').style.height = H + 'px';
+if (Q.get('alpha') === '1') { document.body.classList.add('alpha'); document.documentElement.classList.add('alpha'); }
+try {
+  const S = createStage({ w: W, h: H, fov: num('fov', 26), shadowBox: num('sb', 0.6), halo: Q.get('halo') === '0' ? false : undefined,
+    bloom: Q.get('bloom') === '0' ? false : undefined, envIntensity: num('env', 0.55), ao: { radius: num('aor', 0.05) }, floor: Q.get('floor') !== '0' });
+  const M = makeMaterials();
+  const m = Q.get('m') || 'gpu';
+  let obj = null, group = null;
+  if (m === 'gpu') {
+    const { makeGPU } = await import('./assets/k3d/gpu.js');
+    obj = makeGPU({ M }); group = obj.group;
+    const pose = Q.get('pose') || 'flat';
+    if (pose === 'flat') { group.rotation.x = -Math.PI / 2; group.position.y = 0.0295; }
+    if (pose === 'stand') group.position.y = 0.077;
+    if (pose === 'back') { group.rotation.x = Math.PI / 2; group.position.y = 0.0295; }
+    if (Q.has('lift')) obj.lift(num('lift', 0), { fade: num('fade', 0) });
+    if (Q.has('vram')) obj.vram.forEach((_, i) => obj.setVram(i, num('vram', 1)));
+  } else if (m === 'gamingpc') {
+    const { makeGamingPC } = await import('./assets/k3d/gamingpc.js');
+    group = await makeGamingPC(M); obj = { group, update: group.userData.update };
+    if (Q.has('glowgpu')) group.userData.setGpuGlow(num('glowgpu', 1));
+    if (Q.has('power')) group.userData.setPower(num('power', 1));
+  } else if (m === 'room') {
+    const { buildRoom } = await import('./assets/k3d/deskroom.js');
+    S.floor.position.y = -0.1;
+    const Wd = await buildRoom(S, M, {}); group = Wd.world; obj = { group };
+  } else if (m === 'person') {      // the house character (people2.js, Clay): &cast=0..11 &style=clay|mannequin|chibi &mode=idle|walk|type|sit|wave|talk
+    const P2 = await import('./assets/k3d/people2.js');
+    const spec = { ...P2.CAST[num('cast', 0) | 0], seed: num('seed', 1) };
+    const c = Q.get('style') ? P2.character(Q.get('style'), spec) : P2.character(spec);
+    const mode = Q.get('mode') || 'idle', seat = num('seat', 0.48);
+    const keys = new THREE.Vector3(0, seat + 0.27, 0.42);           // a desk top in front of a seated typist (+Z = its front)
+    group = c.root; obj = { group, update: (t) => c.pose(t, { mode, pos: [0, 0, 0], rotY: 0, seat, keys, dist: t * 1.3 }) };
+    obj.update(num('t', 0));
+  } else if (m.startsWith('prop:')) {
+    const P = await import('./assets/k3d/props.js');
+    group = P[m.slice(5)](M, {}); obj = { group, update: (t) => P.animateAll(group, t) };
+  } else {
+    const mod = await import(`./assets/k3d/${m}.js`);
+    obj = mod['make' + m[0].toUpperCase() + m.slice(1)]({ M, variant: Q.get('variant') || undefined }); group = obj.group;
+    if (obj.ready) await obj.ready;
+    if (obj.bottom != null) group.position.y = -obj.bottom;
+  }
+  for (const [k, f] of [['traces', 'setTraces'], ['glow', 'setGlow'], ['vk', 'setVariant'], ['pool', 'setPool'], ['cpu', 'setCpu'], ['gpu', 'setGpu'], ['chips', 'setChips']])
+    if (Q.has(k) && obj[f]) obj[f](num(k, 1));
+  if (Q.has('rx')) group.rotation.x = num('rx', 0) * Math.PI / 180;
+  if (Q.has('ry')) group.rotation.y = num('ry', 0) * Math.PI / 180;
+  if (Q.has('py')) group.position.y = num('py', 0);
+  if (Q.has('halo') && Q.get('halo') !== '0') group.userData.halo = { color: Q.get('halo'), a: num('haloA', 0.5) };
+  if (m !== 'room') S.scene.add(group);
+  // auto-frame: target the model's bounding-box centre unless tx/ty/tz are given, distance from its size unless dist is
+  group.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(group), c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3()).length();
+  const az = num('az', 30) * Math.PI / 180, el = num('el', 25) * Math.PI / 180;
+  const dist = num('dist', Math.max(0.15, (sz / 2) / Math.tan((S.camera.fov / 2) * Math.PI / 180) * 1.2));   // fit the bounding sphere
+  const tgt = new THREE.Vector3(num('tx', c.x), num('ty', c.y), num('tz', c.z));
+  S.camera.position.set(tgt.x + dist * Math.cos(el) * Math.sin(az), tgt.y + dist * Math.sin(el), tgt.z + dist * Math.cos(el) * Math.cos(az));
+  S.camera.lookAt(tgt); S.camera.updateMatrixWorld();
+  S.shadowFrame([tgt.x, 0, tgt.z], num('sb', Math.max(0.3, sz)));
+  S.lights.key.position.set(tgt.x - 2.5 * Math.max(1, sz), 4 * Math.max(1, sz), tgt.z + 3 * Math.max(1, sz));
+  if (obj.update) S.onFrame((t) => obj.update(t));
+  await S.start();
+  S.render(num('t', 0));
+  window.__ready = true;
+} catch (e) { console.error('view3d', e && e.stack || e); window.__k3dReject && window.__k3dReject(e); }
+</script>
+</body></html>

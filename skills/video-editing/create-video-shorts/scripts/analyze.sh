@@ -15,8 +15,10 @@ ING=$!
 until [ -f ingest_audio.done ]; do
   kill -0 $ING 2>/dev/null || { echo "ingest failed:"; cat logs/ingest.log; exit 1; }; sleep 0.5
 done
-since "audio ready -> transcribing (GPU Whisper, batched)"
-"$PY" scripts/transcribe.py clean16.wav transcript_full.json > logs/transcribe.log 2>&1 &
+VE="${VEDIT_VENV:-$HOME/.venvs/crisperwhisper}"; CW="$VE/Scripts/python.exe"; [ -f "$CW" ] || CW="$VE/bin/python"
+[ -f "$CW" ] || { echo "CrisperWhisper env missing (scripts/asr.py says how); plain Whisper is never used"; exit 1; }
+since "audio ready -> the verbatim listen (CrisperWhisper, ~1 s per phrase)"
+"$CW" scripts/listen.py all --hotwords "${HOTWORDS:-}" > logs/listen.log 2>&1 &
 TR=$!
 until [ -f ingest.done ]; do
   kill -0 $ING 2>/dev/null || { echo "ingest failed:"; cat logs/ingest.log; exit 1; }; sleep 0.5

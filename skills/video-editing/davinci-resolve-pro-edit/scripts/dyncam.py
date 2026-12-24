@@ -1,7 +1,7 @@
 """The dynamic camera for SEPARATE webcam + desktop recordings: the webcam as a rounded window that morphs between
 full frame, a large side card, a small corner window and hidden, on eased moves, over the content layer (the Pro Edit
 rendered without its camera, facecam and overlay tracks). Proven on abacus-test (Pro Edit v3, 2026-11-01): see
-references/dynamic-camera.md for the rules and the research, lessons.md for every bug below.
+references/dynamic-camera.md for the rules, the research and every bug below.
 
 The model is the one Resolve's Picture in Picture effect uses: a window (rect + corner radius) and, inside it, the
 webcam at ONE uniform scale centred on one webcam point. The crop is derived from the window and the scale every frame
@@ -38,6 +38,13 @@ FULLR = (0.0, 0.0, LW, LH)
 TAG = sys.argv[sys.argv.index('--tag') + 1] if '--tag' in sys.argv else 'v1'
 DELIVER = os.path.join(C.MEDIA, '_deliver')
 CONTENT = sys.argv[sys.argv.index('--content') + 1] if '--content' in sys.argv else os.path.join(DELIVER, 'content.mp4')
+# scene-based rebuilds: --content-patches content_patches_<tag>.json (rs_content.py RANGES) - frames inside a patch come from
+# its file, the rest from CONTENT (the previous version's full content layer; same programme length only)
+PATCHES = json.load(open(sys.argv[sys.argv.index('--content-patches') + 1])) if '--content-patches' in sys.argv else []
+def content_src(n):
+    for p in PATCHES:
+        if p['f0'] <= n < p['f1']: return p['path'], n - p['f0']
+    return CONTENT, n
 PROG = json.load(open('program.json', encoding='utf-8'))
 TOTAL = PROG['frames']
 
@@ -52,7 +59,7 @@ def vinfo(path):
 
 
 # ---------------------------------------------------------------- the webcam under every programme frame
-VOICE = sorted([it for it in PROG['items'] if it.get('audio_file')], key=lambda it: it['rec0'])
+VOICE = sorted([it for it in PROG['items'] if it.get('audio_file') and 'WEBCAM' in os.path.basename(it['audio_file']).upper()], key=lambda it: it['rec0'])   # gamma5: timelapse items have no webcam
 VST = [it['rec0'] for it in VOICE]
 
 
@@ -171,7 +178,7 @@ def at(t):
         if t < k['t']: break
         if t < k['t'] + k['dur']: cur = k; break
         prev = k
-    content, c0 = 'stem', 0
+    content, c0 = PLAN['start'].get('content', 'stem'), 0          # decisionnode: a segment that OPENS in a CARD beside an image
     for k in KEYS:
         if k is cur or k['t'] > t: break
         if 'content' in k: content, c0 = k['content'], int(round(k['t'] * FPS))
@@ -319,7 +326,7 @@ class Frames:
 
 SUB = 4; SHUTTER = 0.2                      # light blur (~70 degrees): Resolve's PiP effect uses none
 def render(n, F):
-    stream = F.cont.get(CONTENT, n, TW, TH)
+    src, k = content_src(n); stream = F.cont.get(src, k, TW, TH)
     cam = F.camera(n)
     g, content, hold = at(n / FPS)
     moving = at((n + SHUTTER) / FPS)[0] != g
@@ -336,7 +343,7 @@ def render(n, F):
 
 
 # ---------------------------------------------------------------- the layer: chunks, patching, concatenation
-PARTS = os.path.join(C.MEDIA, f'_dyncam_{TAG}'); SIZE = 1800
+PARTS = os.path.join(C.MEDIA, f'_dyncam_{TAG}'); SIZE = int((CFG or {}).get('chunk', 1800))   # frames per chunk (dyncam_cfg.json 'chunk')
 OUT = os.path.join(C.MEDIA, f'layout_{TAG}.mp4')
 
 

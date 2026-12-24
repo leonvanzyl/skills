@@ -109,8 +109,7 @@ Levels are peaks relative to your voice peak. All sounds are from the skill's ro
 | 43.950–45.138 | typing (the CTA text): 17 single real key strokes (key_laptop, key_mech_a, key_mech_b) | −20 to −22 dB | cta |
 
 - **Riser:** "cinematic build" from the library, with its loudest moment exactly on the hook join at 4.100 s, at −12 dB. A minimal hit (sting) lands on the same frame.
-- **Music:** the long-form hook track you picked, **cand_3** (ACE-Step 1.5 XL, seed 3307, uplifting cinematic, 105 bpm, D major). It starts 1.31 s into the track, so its lift lands on the hook join. You rejected s1's generated take 2 ("terrible"). Takes 1 and 3 are still in `music_takes/` to compare, and `cand_3 (in the short).mp3` is the track that's used.
-  - Level: 15 LU under your voice (about −29 LUFS), sidechain-ducked about 5 dB more while you speak, with a 0.8 s fade-in and a fade-out that ends exactly on END.
+- **Music:** none (no music in the shorts).
 - **Mix:** -13.9 LUFS integrated, -1.2 dBFS true peak.
 
 ## 8. Fact check (2+ sources each; the long-form research in `captures/facts.json`)

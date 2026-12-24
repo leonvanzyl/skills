@@ -14,7 +14,7 @@ dims = {}
 
 
 def grab(src, t):
-    """exact still by output seeking (lessons: input-only seeking can land a frame early)"""
+    """exact still by output seeking (input-only seeking can land a frame early)"""
     r = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{t - 1:.3f}', '-i', src, '-ss', '1', '-frames:v', '1',
                         '-f', 'image2pipe', '-vcodec', 'png', '-'], capture_output=True, check=True)
     return Image.open(io.BytesIO(r.stdout)).convert('RGB')

@@ -111,10 +111,7 @@
    "same",
    "prompt",
    "free community"
-  ],
-  "music": {
-   "style": "cinematic"
-  }
+  ]
  },
  "s2": {
   "title": "Which AI built the best game?",
@@ -214,10 +211,7 @@
     "cta": true,
     "text": "By the way, if you want to play these games, I'll link to them in the free community along with their source code."
    }
-  ],
-  "music": {
-   "style": "indie"
-  }
+  ]
  },
  "s3": {
   "title": "Get more out of Sonnet 5.5",
@@ -279,9 +273,6 @@
     "cta": true,
     "text": "If you would like to take your agentic coding skills to the next level, then consider joining my community Agentic Labs."
    }
-  ],
-  "music": {
-   "style": "electro_pop"
-  }
+  ]
  }
 }

@@ -3,8 +3,10 @@ Each page = the shared engine.js + a CFG object. Times are beat-relative seconds
 Per-project configs live in scripts/gfx_<name>.py (see SKILL/examples/gfx_example.py) and call page()."""
 import json, os, re
 os.chdir(os.path.dirname(os.path.abspath(__file__)) + '/..')
-P = json.load(open('program.json', encoding='utf-8'))
-PL = json.load(open('edit_plan.json', encoding='utf-8'))
+# GFX_PROGRAM / GFX_PLAN: rebuild a beat against an earlier cut's timing (its words moved or went in a recut, but its render
+# is placed with a head trim, media_in) - the composition is beat-relative, so the old timing reproduces it exactly
+P = json.load(open(os.environ.get('GFX_PROGRAM', 'program.json'), encoding='utf-8'))
+PL = json.load(open(os.environ.get('GFX_PLAN', 'edit_plan.json'), encoding='utf-8'))
 D = json.load(open('gfx/asset_dims.json')) if os.path.exists('gfx/asset_dims.json') else {}
 OUT = 'gfx'
 SFX = {}  # beat id -> list of events (beat-relative)

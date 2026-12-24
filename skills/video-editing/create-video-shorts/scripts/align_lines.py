@@ -1,16 +1,9 @@
-import os, glob, site, json, re, difflib, numpy as np, soundfile as sf, sys
-for sp in site.getsitepackages():
-    for d in glob.glob(os.path.join(sp,'nvidia','*','bin')): os.add_dll_directory(d); os.environ['PATH']=d+os.pathsep+os.environ['PATH']
+import os, json, re, difflib, numpy as np, soundfile as sf, sys
 sys.path.insert(0,'scripts'); from align import align, spoken
-from faster_whisper import WhisperModel
-ASR_WORKERS = 4   # line windows are re-transcribed concurrently: one model, 4 CUDA workers (identical results, ~2x faster; 8 is no faster)
-def _wm():
-    try: return WhisperModel('large-v3', device='cuda', compute_type='float16', num_workers=ASR_WORKERS)
-    except Exception as e:
-        print('no CUDA for Whisper (' + str(e)[:60] + ') - using CPU int8 (slower)'); return WhisperModel('large-v3', device='cpu', compute_type='int8')
+from asr import Ear                       # CrisperWhisper only (asr.py)
 S=json.load(open('shorts.json', encoding='utf-8')); db=np.load('rms10ms.npy')
 x,sr=sf.read('clean16.wav'); x=x.astype(np.float32)
-wm=_wm()
+ear=None; CACHE='fc/windows.json'; WIN=json.load(open(CACHE,encoding='utf-8')) if os.path.exists(CACHE) else {}   # window -> words: a re-cut hears only what is new
 def sil_back(t):
     i=int(t*100)
     while i>12:
@@ -27,20 +20,27 @@ import config as _C
 FIX=_C.ASR_FIXES   # known mis-hearings for this speaker, from project.json -> asr_fixes
 def norm(w): return ' '.join(spoken(w))
 def _asr(job):
-    sk,L,t0,t1=job; seg=x[int(t0*sr):int(t1*sr)]
-    segs,_=wm.transcribe(seg,language='en',word_timestamps=True,beam_size=5,condition_on_previous_text=False,
-         initial_prompt=_C.ASR_PROMPT)
-    return [w.word for s in segs for w in s.words]     # the generator is consumed here, inside the worker thread
-import time as _time
-from concurrent.futures import ThreadPoolExecutor
-_t=_time.time()
-JOBS=[(sk,L,sil_back(L['a']-0.15),sil_fwd(L['b']+0.25)) for sk,sv in S.items() for L in sv['lines']]
-with ThreadPoolExecutor(ASR_WORKERS) as _ex: RAW=dict(zip([(j[0],j[1]['id']) for j in JOBS],_ex.map(_asr,JOBS)))
-print(f'ASR: {len(JOBS)} line windows in {_time.time()-_t:.1f}s ({ASR_WORKERS} workers)')
+    """the window's words, verbatim: fillers stay ("um" before a line is what the cut must start after), noise tags go"""
+    global ear
+    k=f'{job[2]:.2f}-{job[3]:.2f}'
+    if k not in WIN: ear=ear or Ear(); WIN[k]=ear.hear(x,job[2],job[3])[1]
+    ws=WIN[k]; out=[]
+    for w in ws:
+        t=w['w'].strip()
+        if t.startswith('['):
+            t=t.strip('[].,').lower()
+            if t not in ('um','uh','er','hmm'): continue
+        out.append(re.sub(r'^three-?D','3D',FIX.get(t.lower().strip('.,?!'),t)))
+    return out
+JOBS=[(sk,L,*(L.get('win') or (sil_back(L['a']-0.15),sil_fwd(L['b']+0.25)))) for sk,sv in S.items() for L in sv['lines']]
+RAW={(j[0],j[1]['id']):_asr(j) for j in JOBS}
+os.makedirs('fc',exist_ok=True); json.dump(WIN,open(CACHE,'w',encoding='utf-8'),ensure_ascii=False)
+if ear: ear.close()
+print(f'ASR: {len(JOBS)} line windows (CrisperWhisper)')
 out={}
 for sk,sv in S.items():
     for L in sv['lines']:
-        t0=sil_back(L['a']-0.15); t1=sil_fwd(L['b']+0.25)
+        t0,t1=L.get('win') or (sil_back(L['a']-0.15),sil_fwd(L['b']+0.25))   # "win": [t0, t1] keeps a bad take right before the good one out
         seg=x[int(t0*sr):int(t1*sr)]
         # project.json asr_fixes: a fix may be several words ("tardis": "The harness"); they are aligned one by one
         W=[{'w':p} for w in RAW[(sk,L['id'])] for p in FIX.get(w.strip().lower().strip('.,'),w.strip()).split()]
@@ -61,7 +61,7 @@ for sk,sv in S.items():
         print(f"{sk} {L['id']} win={t0:.2f}-{t1:.2f} match={matched}/{len(lt)} first={W[fi]['w']}@{W[fi]['s']:.2f} last={W[li]['w']}@{W[li]['s']:.2f}-{W[li]['e']:.2f} prev={prev['w']+'@'+str(prev['e']) if prev else '-'} next={nxt['w']+'@'+str(nxt['s']) if nxt else '-'}")
         print('    ',' '.join(w['w'] for w in W))
 json.dump(out,open('line_align.json','w'),indent=1)
-# Whisper occasionally drops a short word (e.g. the last beat of a countdown). If a line's text has a word the window
+# The recogniser occasionally drops a short word (e.g. the last beat of a countdown). If a line's text has a word the window
 # transcript lacks, add it by hand here from the RMS envelope, e.g.:
 #   a = out['s2.L3']; a['words'].insert(a['li'] + 1, {'w': 'one.', 's': 247.71, 'e': 248.14, 'sc': 1.0}); a['li'] += 1
 #   json.dump(out, open('line_align.json', 'w'), indent=1)
@@ -95,7 +95,7 @@ for sk, sv in S.items():
                             changed = True; break
                     if changed: break
             print(f'{sk} {L["id"]} echo collapsed:', ' '.join(w['w'] for w in ws[a['fi']:a['li'] + 1]))
-        # Whisper splits numbers and hyphenated words into pieces ("6 .7 %", "30 ,000", "GPT -5 .2", "sub -agents"): rejoin
+        # It may split numbers and hyphenated words into pieces ("6 .7 %", "30 ,000", "GPT -5 .2", "sub -agents"): rejoin
         # them (the first piece's start, the last piece's end) so the span counts like the plan's text and captions read
         # "6.7%", "30,000", "GPT-5.2", "sub-agents"
         while a['li'] + 1 < len(ws) and re.match(r'^([.,]\d|%|-\w)', ws[a['li'] + 1]['w'].strip())                 and ws[a['li'] + 1]['s'] - ws[a['li']]['e'] < 0.6:
@@ -113,5 +113,8 @@ for sk, sv in S.items():
         if len(span) == len(toks):
             for w, t in zip(span, toks): w['w'] = t
         else:
-            print(f'captions keep the ASR words for {sk}.{L["id"]}: {len(span)} aligned vs {len(toks)} text words')
+            # the recogniser split or merged words ("screen shot", "Chat G P T"): align the plan's own words over the same stretch
+            t0=max(0,span[0]['s']-0.04); al=align(x[int(t0*sr):int((span[-1]['e']+0.06)*sr)],toks)
+            ws[a['fi']:a['li']+1]=[dict(w=t,s=round(q[0]+t0,3),e=round(q[1]+t0,3),sc=round(q[2],3)) for t,q in zip(toks,al)]; a['li']=a['fi']+len(toks)-1
+            print(f'captions: plan words re-aligned for {sk}.{L["id"]} ({len(span)} heard, {len(toks)} written)')
 json.dump(out, open('line_align.json', 'w'), indent=1)

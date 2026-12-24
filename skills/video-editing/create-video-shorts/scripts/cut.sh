@@ -15,8 +15,12 @@ grep -E "^ASR:|match=" logs/align_lines.log
 grep -E "^==|RUN" logs/cut2.log
 "$PY" scripts/verify_voice.py $SKS > logs/verify_voice.log 2>&1 &
 VV=$!
+# the verbatim ear (CrisperWhisper, ~/.venvs/crisperwhisper or VEDIT_VENV): fillers, cut-off words, words lost at a cut
+VE="${VEDIT_VENV:-$HOME/.venvs/crisperwhisper}"; CW="$VE/Scripts/python.exe"; [ -f "$CW" ] || CW="$VE/bin/python"
+if [ -f "$CW" ]; then "$CW" scripts/listen.py check $SKS > logs/listen_check.log 2>&1 & else echo "CrisperWhisper env missing: the cut is NOT verified (scripts/asr.py)" > logs/listen_check.log; fi
 for sk in $SKS; do "$PY" scripts/eyesheet.py $sk > logs/eyesheet_$sk.log 2>&1 & done
 wait
-echo "== voice proof (must read word-perfect; joins <= 150 ms)"; grep -vE "^\[|WARNING|INFO|^$" logs/verify_voice.log
+echo "== verbatim check (every LOOK line: fix it or say why it is fine)"; grep -vE "Warning|^$" logs/listen_check.log
+echo "== voice proof (pauses up to ~400 ms are his)"; grep -vE "^\[|WARNING|INFO|^$" logs/verify_voice.log
 for sk in $SKS; do echo "== eyes: $(tail -1 logs/eyesheet_$sk.log) (LOOK at it)"; done
 echo "cut stage done in $(( $(date +%s) - t0 ))s"

@@ -121,7 +121,32 @@ def level(s, typ, t):
     """the gain that puts sound s at its loudness target (LU under the voice as heard after the bus)"""
     tgt = TARGET.get(typ, -14) + (HOOK_BONUS if t < HOOK_END else 0.0) - BUS_LIFT
     return sfxlib.gain_for(s, tgt, VSPEECH), round(tgt + BUS_LIFT, 1)
-LIB_CAT = {'click': 'click', 'pop': 'pop', 'chime': 'chime', 'whoosh': 'whoosh', 'whoosh_soft': 'whoosh',
+# grokbot v2 (Leon: "you are reusing the same pop noises ... it's blatantly obvious"): every pop / sweep instance gets its
+# own variant - the library's rotation over its samples plus a pitch step from a coprime cycle (lower more than higher:
+# no bright sounds) and a decay tweak, so no two neighbouring sounds are the same file. Plan "sfx_vary": false turns it off.
+VARY = set(PL.get('sfx_vary_types', ['pop', 'highlight'])) if PL.get('sfx_vary', False) else set()
+SEMIS = [0.0, -2.0, 1.0, -3.0, -1.0, 1.5, -4.0, -1.5, 0.5, -2.5, 2.0]
+DECAY = [1.0, 0.82, 1.12, 0.9, 1.0, 0.75, 1.18, 0.95, 0.85, 1.08, 0.92]
+_vcount = {}
+
+
+def vary(x, pk, typ):
+    from scipy.signal import resample
+    k = _vcount.get(typ, 0); _vcount[typ] = k + 1
+    st = SEMIS[(k * 3) % len(SEMIS)] if typ != 'highlight' else SEMIS[(k * 3) % len(SEMIS)] / 2   # sweeps vary less
+    f = 2 ** (st / 12); n = max(8, int(round(len(x) / f)))
+    y = resample(np.asarray(x, np.float64), n, axis=0)                   # pitch and speed together, like a varispeed
+    d = DECAY[(k * 5) % len(DECAY)]
+    if d != 1.0:                                                         # a longer or shorter tail after the peak
+        p = int(round(pk / f)) if pk else int(np.argmax(np.abs(y).mean(1) if y.ndim == 2 else np.abs(y)))
+        t = np.arange(len(y) - p) / SR
+        env = np.exp(-t * (1 / d - 1) * 6.0) if d < 1 else np.ones_like(t)
+        y[p:] = y[p:] * (env[:, None] if y.ndim == 2 else env)
+    fade = min(len(y) // 4, int(0.006 * SR)); y[-fade:] *= np.linspace(1, 0, fade)[:, None] if y.ndim == 2 else np.linspace(1, 0, fade)
+    return y.astype(np.float32), int(round(pk / f)), k, st
+
+
+LIB_CAT = {'swipe': 'swoosh_out', 'tap': 'click', 'move': 'whoosh', 'click': 'click', 'pop': 'pop', 'chime': 'chime', 'whoosh': 'whoosh', 'whoosh_soft': 'whoosh',
            'highlight': 'highlight', 'ding': 'ding', 'sting': 'sting', 'key': 'typing', 'tick': 'typing', 'riser': 'riser'}
 LIB = sfxlib.Library(prefer=PL.get('sfx_prefer'))
 USE_LIB = bool(LIB.cats) and PL.get('sfx_library', True)
@@ -150,12 +175,19 @@ def collect_events():
     gfx = json.load(open('gfx/sfx_events.json')) if os.path.exists('gfx/sfx_events.json') else {}
     for bid, es in gfx.items():
         if bid not in ids: continue
-        b = M.beat(bid)
-        ev += [dict(t=b['t0'] + e['t'], type=e['type'], src=bid) for e in es]
+        b = M.beat(bid); mi = b.get('media_in', 0)       # a head-trimmed render: its first media_in seconds are not placed
+        ev += [dict(t=b['t0'] + e['t'] - mi, type=e['type'], src=bid) for e in es if e['t'] >= mi + 0.05]
     for f in glob.glob('events/*.json'):          # overlays (CTA cards, keyword pops): rare and deliberate, always play
         bid = os.path.splitext(os.path.basename(f))[0]
         if bid not in ids: continue
-        ev += [dict(e, src=bid, keep=True) for e in json.load(open(f))]
+        d = json.load(open(f))
+        if isinstance(d, dict):                   # re-based onto the beat's CURRENT start: a recut moves the beat, not its render
+            sh = M.beat(bid)['t0'] - d['beat_t0']; es = [dict(e, t=e['t'] + sh) for e in d['events']]
+        else:                                     # a legacy list of absolute times: only right while the beat has not moved
+            es = d; b0 = M.beat(bid)['t0']
+            if es and not (b0 - 0.5 <= es[0]['t'] <= M.beat(bid)['t1']):
+                sys.exit(f"events/{bid}.json starts at {es[0]['t']:.2f}s but the beat runs {b0:.2f}-{M.beat(bid)['t1']:.2f}s: re-render it (overlay.py) or re-base the file")
+        ev += [dict(e, src=bid, keep=True) for e in es]
     if PL.get('auto_sfx', True): ev += auto_events()
     ev.sort(key=lambda e: e['t'])
     # an optional sound never stacks on another event (a highlight right on a card's pop is just noise)
@@ -197,6 +229,17 @@ def auto_events():
         prev = next((v for v in vis if abs(v['t1'] - b['t0']) < 1 / 120 and v is not b), None)
         if not (prev and prev['kind'] == 'gfx'): ev.append(dict(t=b['t0'], type='whoosh_soft', src=b['id']))
     if PL.get('hook_end'): ev.append(dict(t=PL['hook_end'], type='sting', src='hook', keep=True))
+    if PL.get('sfx_moves'):        # grokbot v3 (Leon: "At 39, I would expect a subtle woosh with that animation"): a soft
+        last = -1e9                # whoosh peaking mid-move on every real camera move inside a graphic (push / step / pull /
+        for b in vis:              # whip - never the slow glides), one per move, moves under 1.2 s apart share one
+            if b['kind'] != 'gfx': continue
+            dur = b['t1'] - b['t0']
+            for m in gfx_cfg(b['id']).get('moves', []):
+                if m.get('kind') not in ('push', 'step', 'pull', 'whip'): continue
+                if not (0 <= m['t'] < dur - 0.2): continue                  # a shared world's moves outside this beat
+                t = round(b['t0'] + m['t'] + min(m.get('dur', 0.6), dur - m['t']) * 0.5, 3)
+                if t - last < 1.2: continue
+                ev.append(dict(t=t, type='move', src=b['id'])); last = t
     return ev
 
 
@@ -205,6 +248,32 @@ def main():
     clips = []; sfx_mix = np.zeros((N, 2), np.float32)
     ev_all = collect_events()
     ev, dropped = sfxlib.select(ev_all, RULES, start=HOOK_END)
+    if PL.get('hook_pop_max') is not None:                 # grokbot v2: the hook kept every pop (19 in 48 s) - too many
+        per, last, kept = {}, -1e9, []
+        for e in ev:
+            if e['t'] < HOOK_END and e['type'] == 'pop':
+                if per.get(e['src'], 0) >= PL['hook_pop_max'] or e['t'] - last < PL.get('hook_pop_gap', 2.0):
+                    dropped = dict(dropped) if isinstance(dropped, dict) else dropped
+                    continue
+                per[e['src']] = per.get(e['src'], 0) + 1; last = e['t']
+            kept.append(e)
+        print(f"hook pops: kept {sum(1 for e in kept if e['t'] < HOOK_END and e['type'] == 'pop')} of "
+              f"{sum(1 for e in ev if e['t'] < HOOK_END and e['type'] == 'pop')}")
+        ev = kept
+    if PL.get('landing_palette'):          # grokbot v4 (Leon: "further down ... the same popping sounds all the time, sometimes
+        pal = PL['landing_palette']         # way too close to each other. There's no real variety"): in the body every
+        gap = PL.get('landing_gap', 2.5)    # landing sound rotates through the palette (pop / soft swipe / soft tap), never the
+        out, last_t, last_k, i = [], -1e9, None, 0     # same kind twice in a row, and landings sit >= landing_gap apart
+        for e in ev:
+            if e['t'] >= HOOK_END and e['type'] == 'pop' and not e.get('keep'):
+                if e['t'] - last_t < gap: continue
+                k = pal[i % len(pal)]
+                if k == last_k: i += 1; k = pal[i % len(pal)]
+                e = dict(e, type=k); i += 1; last_t, last_k = e['t'], k
+            out.append(e)
+        print(f"landings in the body: {sum(1 for e in out if e['t'] >= HOOK_END and e['type'] in pal)} "
+              f"({', '.join(f'{k} {sum(1 for e in out if e[chr(116)] >= HOOK_END and e[chr(116) + chr(121) + chr(112) + chr(101)] == k)}' for k in dict.fromkeys(pal))})")
+        ev = out
     lib = {}
     wv = 0
     k = 0
@@ -224,6 +293,8 @@ def main():
         elif lib_ok:                        # a recorded sample from the library; whooshes land their peak on the cut
             x, pk, stem = LIB.get(LIB_CAT.get(typ, typ))
             s = x; name = f'{typ}__{stem}{hook}.wav'
+            if typ in VARY:
+                s, pk, vk, st = vary(x, pk, typ); name = f'{typ}__{stem}_v{vk:02d}{"m" if st < 0 else "p"}{abs(st):.1f}{hook}.wav'
             i0 = int(round(e['t'] * SR)) - pk                    # pk = 0 for onset-aligned sounds
         elif typ in ('highlight', 'ding', 'sting', 'whoosh_soft'):     # no library: synthesized stand-ins
             s, mid = (whoosh(wv) if typ in ('whoosh_soft', 'highlight') else (chime(), 0)); wv += 1
@@ -261,8 +332,8 @@ def main():
         rs = riser(2.6) * VPEAK * 10 ** (RISER_DB / 20)
     i1 = int(round(hook_end * SR)); i0 = i1 - len(rs); cut = max(0, -i0)
     write(f'{C.MEDIA}/riser{TAG}.wav', rs)
-    ris_mix[max(0, i0):i1] += rs[cut:] if rs.ndim == 2 else rs[cut:, None]
-    clips.append(dict(track='riser', file=os.path.abspath(f'{C.MEDIA}/riser{TAG}.wav'), record_frame=int(round(max(0, i0) / SR * FPS)),
+    if PL.get('riser', True) is not False: ris_mix[max(0, i0):i1] += rs[cut:] if rs.ndim == 2 else rs[cut:, None]
+    if PL.get('riser', True) is not False: clips.append(dict(track='riser', file=os.path.abspath(f'{C.MEDIA}/riser{TAG}.wav'), record_frame=int(round(max(0, i0) / SR * FPS)),
                       start_frame=int(round(cut / SR * FPS)), end_frame=frames(len(rs))))
     fade_out = float(mp.get('fade_out', 2.5)); dur = hook_end + fade_out
     KEYS = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
@@ -271,7 +342,7 @@ def main():
     drop = mp.get('drop')
     if drop is None:                        # default: the end of the hook's first sentence
         drop = next((s['e'] for s in P['sentences'] if s['e'] > 2.0), 0.0)
-    if mp.get('file'):                      # a generated / licensed track instead of the synthesized bed
+    if mp.get('file'):                      # a track the user supplies instead of the synthesized bed
         x, sr = sf.read(mp['file'], dtype='float32', always_2d=True)
         if sr != SR:
             from scipy.signal import resample_poly
@@ -290,10 +361,11 @@ def main():
     hv = voice[:int(hook_end * SR)]
     hook_lufs = float(meter.integrated_loudness(hv)) if len(hv) > SR else P['voice']['lufs']
     target = hook_lufs - float(mp.get('under_voice_lu', 18))
-    mus *= 10 ** ((target - meter.integrated_loudness(mus[:int(hook_end * SR)])) / 20)
-    venv = np.abs(voice[:len(mus)].mean(1)); venv = signal.filtfilt(*signal.butter(1, 6 / (SR / 2)), venv)
-    duck = 1 - 0.45 * np.clip(venv / (np.percentile(venv, 90) + 1e-9), 0, 1)
-    mus *= duck[:, None]
+    if not mp.get('off') and hook_end > 1.0:   # decisionnode: a sponsor segment has no hook (hook_end 0) and no music
+        mus *= 10 ** ((target - meter.integrated_loudness(mus[:int(hook_end * SR)])) / 20)
+        venv = np.abs(voice[:len(mus)].mean(1)); venv = signal.filtfilt(*signal.butter(1, 6 / (SR / 2)), venv)
+        duck = 1 - 0.45 * np.clip(venv / (np.percentile(venv, 90) + 1e-9), 0, 1)
+        mus *= duck[:, None]
     if mp.get('off'):                       # no hook music (plan music.off): the riser and the sting stay
         params['style'] = 'off'
     else:

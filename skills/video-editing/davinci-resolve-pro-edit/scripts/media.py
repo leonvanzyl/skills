@@ -193,8 +193,13 @@ def yuv_encoder(out, w, h, path=None, nvenc=None, crf=12, gop=30):
     """raw yuv420p in, H.264 out, tagged with the source's own colour - no conversion anywhere"""
     args = enc_args(path, crf=crf, nvenc=nvenc, gop=gop)
     args = args[2:]                                # drop the -vf colour conversion: the planes are already right
-    return writer_proc(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', f'{w}x{h}', '-r', str(C.FPS),
-                        '-i', '-'] + args + ['-pix_fmt', 'yuv420p', out])
+    m, r = color(path) if path else ('bt709', 'tv')
+    tag = {'bt709': 'bt709', 'bt601': 'smpte170m', 'bt2020nc': 'bt2020nc'}[m]
+    # the raw input must carry the SAME colour tags as the output: untagged raw yuv is read as bt601 and ffmpeg then
+    # converts it to the bt709 output tags (Y -2.1, Cb +0.3, Cr -0.5 on skydive: a step where a render cuts against V1)
+    cin = ['-colorspace', tag, '-color_primaries', 'bt709' if m == 'bt709' else tag, '-color_trc', 'bt709' if m == 'bt709' else tag, '-color_range', r]
+    return writer_proc(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', f'{w}x{h}', '-r', str(C.FPS)] + cin +
+                       ['-i', '-'] + args + ['-pix_fmt', 'yuv420p', out])
 
 
 # ------------------------------------------------------------------ colour maths for drawing on YUV planes

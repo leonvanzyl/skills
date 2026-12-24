@@ -64,8 +64,11 @@ class Library:
 
     def pick_list(self, cat, short=None):
         lst = self.cats.get(cat, [])
+        if cat in self.prefer:                                                           # grokbot: ONLY the plan's files (no bright ones)
+            stem = lambda d: os.path.splitext(os.path.basename(d['path']))[0]
+            lst = [d for d in lst if stem(d) in self.prefer[cat]] or lst
         if short is not None: return [d for d in lst if d['dur'] and d['dur'] <= short]   # e.g. all single key ticks
-        if cat in self.prefer: return lst                                                # the plan's order, all files
+        if cat in self.prefer: return lst                                                # the plan's order, listed files only
         picks = [d for d in lst if d['pick']]
         return picks or lst                                                              # the library's recommended picks
 

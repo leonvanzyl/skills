@@ -15,12 +15,6 @@
    "Can Bölük",
    "bottleneck"
   ],
-  "music": {
-   "style": "cinematic",
-   "file": "C:/Users/leon/Videos/Skool/YouTube/Media/Harness Engineering/shorts/work-The 3 Levels of Harness Engineering (Beginner to Pro)/music_lib/cand_3.wav",
-   "file_offset": 1.31,
-   "note": "Leon rejected s1's generated take 2 ('terrible'); the long-form hook track he picked (cand_3, ACE-Step 1.5 XL seed 3307), its lift moved onto the hook join"
-  },
   "lines": [
    {
     "id": "L1",
@@ -112,9 +106,6 @@
    "MCP tools",
    "1,400 tokens"
   ],
-  "music": {
-   "style": "electro_pop"
-  },
   "lines": [
    {
     "id": "L1",
@@ -194,9 +185,6 @@
    "checks",
    "model plus the harness"
   ],
-  "music": {
-   "style": "cinematic"
-  },
   "lines": [
    {
     "id": "L1",
@@ -291,9 +279,6 @@
    "busy",
    "next task"
   ],
-  "music": {
-   "style": "cinematic"
-  },
   "lines": [
    {
     "id": "L1",
@@ -368,9 +353,6 @@
    "pull request",
    "verified"
   ],
-  "music": {
-   "style": "indie"
-  },
   "lines": [
    {
     "id": "L1",

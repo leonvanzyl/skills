@@ -16,8 +16,9 @@ constantly showing real examples. Work autonomously; make every judgement call y
 - Python: `../.venv/Scripts/python.exe` (`$PY`). Bash is Git Bash on Windows: write longer code with a file tool, not
   heredocs (a `\n` inside a heredoc string becomes a real newline; non-ASCII text gets mangled).
 - Skill references (READ FIRST, all of them): `<SKILL>/references/graphics.md` (start with "Theme"),
-  `<SKILL>/references/editing-spec.md` sections 4-6, `<SKILL>/references/lessons.md` (HyperFrames, finished-edit and brand
-  sections), `<SKILL>/examples/gfx_s1.py`, `<SKILL>/examples/prep_assets.py`, and `scripts/build_gfx_common.py` + `gfx/engine.js` here.
+  `<SKILL>/references/editing-spec.md` sections 4-6, `<SKILL>/examples/gfx_s1.py`, `<SKILL>/examples/prep_assets.py`, and
+  `scripts/build_gfx_common.py` + `gfx/engine.js` here. Any 3D composition: `<SKILL>/references/3d-kit.md` and
+  `<SKILL>/examples/3d/` too.
 - THE QUALITY BAR, read it: `<SKILL>/examples/harness-engineering/README.md` and its `gfx_a.py` (real sources and footage),
   `gfx_b.py` (concept diagrams at true scale), `gfx_c.py` (one continuous world), plus the pro-edit skill's
   `examples/harness-engineering/` (16:9, same engine and theme). Their helpers (tiles, `chip`, `ring`, `vov`, `view`,
@@ -68,8 +69,9 @@ constantly showing real examples. Work autonomously; make every judgement call y
   Never run prep.sh, finish.sh or compose.py.
 - Two large videos in one page (a full-res clip plus its blurred backdrop clone) can run Chrome out of memory: give the
   backdrop its own 640 px wide copy and render with `NODE_OPTIONS=--max-old-space-size=16384`.
-- Check one full-resolution frame of anything with text (`ffmpeg -ss <t> -i gfx/out60/<id>.mp4 -frames:v 1 chk/<id>_t.png`)
-  and the right-edge columns 1072-1079 against 1064-1071.
+- Check one full-resolution frame of anything with text (`ffmpeg -ss <t-0.5> -i gfx/out60/<id>.mp4 -ss 0.5 -frames:v 1
+  chk/<id>_t.png`) and the right-edge columns 1072-1079 against 1064-1071. Run `node scripts/audit_gfx.cjs audit <ids...>`
+  over all your compositions before the full renders and look at a still of each finding.
 
 ## Rules that matter most (the spec has the rest)
 - Duration = the run exactly (`r['dur']` from `words(sk, ri)`); cue every move / landing with `W(ws, 'word')` (steps 0.25 s
@@ -91,6 +93,13 @@ constantly showing real examples. Work autonomously; make every judgement call y
   `mix-blend-mode:multiply` screenshot, revealed with a `scaleX` reveal ON the word (on DARK UI re-ink the real text dark on
   the wash, or an azure outline with a glow); bands and chips over moving footage ride a root-level layer that copies the
   video's transform every frame (`vov()` in the reference gfx_a.py).
+- 3D (Three.js on the kit in `gfx/assets/k3d/`, never Blender) wherever a physical thing or place explains the point:
+  <which compositions, which objects / places>. Clay people only, never realistic faces. The subject inside y 40-900 (split)
+  or 120-1230 (fv), below y 620 on a cover frame; `check3d.cjs` must print 0 problems (nothing through a surface, nobody
+  through furniture, natural arms) or `render_full.sh` refuses the page. Your scene module is `gfx/assets/<tag>_scene.js`.
+- Anything that STEPS (a counter, typed text, a canvas screen) reads the output clock `Math.floor(t * 60 + 0.5) / 60`
+  (graphics.md "Timing on the output grid"); `<video>` clips are put on the capture grid by `page()` itself. Run
+  `ghost_audit.py` on those compositions after the full render.
 - Real sources everywhere something happened: the actual article / docs / post / repo with the cited line highlighted on
   the word, the speaker's own YouTube watch pages for his videos, official logos for named products, his REAL UI doing the
   thing (from the raw recordings). Concept diagrams at TRUE scale when they show quantities (one cell = 1K tokens).

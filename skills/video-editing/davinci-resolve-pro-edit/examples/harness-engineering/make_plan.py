@@ -103,8 +103,8 @@ for b in beats:
 plan = dict(
     source_timeline='YTHD60', new_timeline='YTHD60 - Pro Edit v1', hook_end=49.8,
     sfx_prefer={'sting': ['hit_minimal'], 'riser': ['cinematic_build']},
-    # generated with ACE-Step 1.5 XL (music_gen.py, seed 4403, 112 bpm A major, indie plucks/marimba/Rhodes/pads,
-    # drums + bass land on 5.4 s); the synthesized chillhop bed was 'very boring' (user, 2026-10-13)
+    # this video had hook music from a track file; the synthesized chillhop bed was 'very boring' (user, 2026-10-13).
+    # New videos: no music unless he asks, and never an AI music model
     music=dict(style='chillhop', mood='warm', fade_out=2.5, drop=5.4, file='music/cand_3.wav', file_offset=0.0, bpm=105, under_voice_lu=15),
     beats=beats,
     chapters=[dict(t=0.0, title='Harness engineering: the three levels'),
